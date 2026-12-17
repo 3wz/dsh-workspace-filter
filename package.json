@@ -1,0 +1,58 @@
+{
+  "name": "dsh-workspace-filter",
+  "version": "0.1.0",
+  "description": "Adds a workspace filter button to the DSH sidebar header: multi-select workspaces to filter the single session list, with a drag-to-reorder workspace list synced to the built-in workspace grouping.",
+  "private": false,
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "workspace",
+    "sidebar",
+    "filter"
+  ],
+  "license": "MIT",
+  "author": "3wz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3wz/dsh-workspace-filter.git"
+  },
+  "homepage": "https://github.com/3wz/dsh-workspace-filter#readme",
+  "bugs": {
+    "url": "https://github.com/3wz/dsh-workspace-filter/issues"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

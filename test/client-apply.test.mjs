@@ -1,0 +1,234 @@
+// 端到端接线冒烟：用最小 DOM/浏览器桩加载构建后的 client.js，验证 apply() 注册槽位、
+// controller 驱动 DOM 过滤、选择持久化与排序调用 Host 的 insertBefore 参数。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import vm from 'node:vm'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const code = readFileSync(join(root, 'client.js'), 'utf8')
+const SLOT_ROOT = '[data-slot="sidebar.workspaces"]'
+
+function fakeEl(tag) {
+  const el = {
+    tagName: String(tag).toUpperCase(), className: '', attrs: new Map(), children: [], textContent: '', removed: false,
+    parentElement: null,
+    setAttribute(k, v) { this.attrs.set(k, String(v)) },
+    getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null },
+    removeAttribute(k) { this.attrs.delete(k) },
+    appendChild(child) { child.parentElement = this; this.children.push(child); return child },
+    append(...nodes) { for (const node of nodes) this.appendChild(node) },
+    addEventListener() {},
+    focus() {},
+    remove() { this.removed = true; if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((node) => node !== this) },
+  }
+  return el
+}
+
+function sessionRow(id) {
+  const el = fakeEl('div')
+  el.setAttribute('data-row-key', 'session:' + id)
+  return el
+}
+
+function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4', 'sX'], insertEach = true } = {}) {
+  const storage = new Map()
+  if (groupBy !== null) storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy }))
+  const baseItems = [
+    { workspaceId: 'w1', title: '项目 A', sessionIds: ['s1', 's2'] },
+    { workspaceId: 'w2', title: '', sessionIds: ['s3'] },
+    { workspaceId: 'w3', title: '项目 C', sessionIds: ['s4'] },
+  ]
+  let snapshot = { phase: 'ready', state: 'idle', items: baseItems, archivedSessionIds: [], pinnedSessionIds: [], error: null }
+  const snapshotListeners = new Set()
+  const insertCalls = []
+  const workspaces = {
+    list: {
+      getSnapshot: () => snapshot,
+      subscribe(fn) { snapshotListeners.add(fn); return () => snapshotListeners.delete(fn) },
+    },
+    async insertBefore(workspaceId, beforeWorkspaceId) {
+      insertCalls.push(beforeWorkspaceId === undefined ? [workspaceId] : [workspaceId, beforeWorkspaceId])
+      if (insertEach) {
+        const order = snapshot.items.map((w) => w.workspaceId).filter((id) => id !== workspaceId)
+        const at = beforeWorkspaceId === undefined ? order.length : order.indexOf(beforeWorkspaceId)
+        const nextOrder = [...order.slice(0, at), workspaceId, ...order.slice(at)]
+        const byId = new Map(snapshot.items.map((w) => [w.workspaceId, w]))
+        snapshot = { ...snapshot, items: nextOrder.map((id) => byId.get(id)) }
+        for (const fn of snapshotListeners) fn()
+      }
+    },
+  }
+  const rows = sessionIds.map(sessionRow)
+  const rootEl = { querySelectorAll(selector) { return selector === '[data-row-key^="session:"]' ? rows : [] } }
+  const area = fakeEl('div')
+  const hints = []
+  const workspaceRow = fakeEl('div')
+  const document = {
+    head: fakeEl('head'), body: fakeEl('body'),
+    createElement: fakeEl,
+    getElementById: () => null,
+    addEventListener() {}, removeEventListener() {},
+    querySelector(selector) {
+      if (selector === SLOT_ROOT) return rootEl
+      if (selector === SLOT_ROOT + ' [data-row-key^="workspace:"]') return currentGroupBy() === 'flat' ? null : workspaceRow
+      if (selector === '[data-sidebar-list-area]') return area
+      return null
+    },
+    querySelectorAll(selector) {
+      if (selector === '[data-row-key^="session:"]') return rows
+      if (selector === '[data-dsh-wsf-empty]') return area.children.filter((el) => el.getAttribute && el.getAttribute('data-dsh-wsf-empty') !== null && !el.removed)
+      if (selector === '[data-dsh-wsf-hidden]') return rows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') === 'true')
+      return []
+    },
+  }
+  function currentGroupBy() {
+    const raw = storage.get('dsh.workspace.view.v5')
+    if (!raw) return null
+    return JSON.parse(raw).groupBy ?? null
+  }
+  const origCreateElement = document.createElement
+  document.createElement = (tag) => {
+    const el = origCreateElement(tag)
+    if (String(tag).toLowerCase() === 'style') { el.id = ''; el.textContent = ''; el.remove = () => {} }
+    const origAppend = el.appendChild
+    el.appendChild = (child) => { if (child.getAttribute && child.getAttribute('data-dsh-wsf-empty') !== null) hints.push(child); return origAppend.call(el, child) }
+    return el
+  }
+  const localStorage = {
+    get length() { return storage.size },
+    key(i) { return [...storage.keys()][i] ?? null },
+    getItem(k) { return storage.has(k) ? storage.get(k) : null },
+    setItem(k, v) { storage.set(k, String(v)) },
+  }
+  const window = { localStorage }
+  const observers = []
+  class MutationObserver { constructor(cb) { this.cb = cb; observers.push(this) } observe() {} disconnect() {} }
+  const sandbox = {
+    window, document, MutationObserver, console,
+    requestAnimationFrame(cb) { cb(); return 1 }, cancelAnimationFrame() {},
+    setTimeout, clearTimeout,
+  }
+  let registration = null
+  sandbox.window.__ModuleLoader__ = { load(reg) { registration = reg } }
+  vm.runInNewContext(code, sandbox, { filename: 'client.js' })
+  const reactStub = { createElement: () => null, Fragment: 'fragment', useEffect() {}, useLayoutEffect() {}, useRef() {}, useState() {}, useSyncExternalStore() {} }
+  const plugin = registration.factory((name) => (name === 'react' ? reactStub : name === 'react-dom' ? { createPortal: (node) => node } : {}))
+  const cleanups = []
+  const slotCalls = []
+  const ctx = {
+    effect(fn) { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose) },
+    locale: { register: () => () => {}, bind: () => (key) => key },
+    get(name) { return name === 'workspaces' ? workspaces : undefined },
+    slots: {
+      inject(name, factory) { const entry = factory(); slotCalls.push({ name, entry }); return () => {} },
+      register(options, Component) { return { options, Component } },
+    },
+  }
+  plugin.apply(ctx)
+  const registered = slotCalls[0]
+  const injected = registered.entry.options.inject()
+  const filter = injected.filter
+  return {
+    filter, slotCalls, registered, storage, rows, area, hints, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces,
+    currentSnapshot: () => snapshot,
+    setSnapshot(next) { snapshot = next; for (const fn of snapshotListeners) fn() },
+    setGroupBy(mode) { storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy: mode })) },
+    emptyHints() { return area.children.filter((el) => el.getAttribute && el.getAttribute('data-dsh-wsf-empty') !== null && !el.removed) },
+    hiddenIds() { return rows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') === 'true').map((r) => r.getAttribute('data-row-key').slice(8)) },
+    visibleIds() { return rows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') !== 'true').map((r) => r.getAttribute('data-row-key').slice(8)) },
+  }
+}
+
+test('apply 注册 header 槽按钮并注入 controller', () => {
+  const h = createHarness()
+  assert.equal(h.slotCalls.length, 1)
+  assert.equal(h.slotCalls[0].name, 'sidebar.workspaces.header.action')
+  assert.equal(h.slotCalls[0].entry.options.id, 'workspace-filter')
+  assert.equal(typeof h.slotCalls[0].entry.options.inject, 'function')
+  assert.equal(typeof h.slotCalls[0].entry.Component, 'function')
+  assert.equal(typeof h.filter.toggle, 'function')
+  assert.equal(h.filter.getState().selected.length, 0)
+  assert.equal(h.filter.getState().flat, true)
+})
+
+test('多选只显示所选工作区的会话，未归属会话隐藏；清空恢复全部', () => {
+  const h = createHarness()
+  h.filter.applyFilter()
+  assert.deepEqual(h.visibleIds(), ['s1', 's2', 's3', 's4', 'sX'])
+  h.filter.toggle('w1')
+  assert.deepEqual(h.visibleIds(), ['s1', 's2'])
+  assert.deepEqual(h.hiddenIds(), ['s3', 's4', 'sX'])
+  h.filter.toggle('w3')
+  assert.deepEqual(h.visibleIds(), ['s1', 's2', 's4'])
+  assert.equal(h.filter.getState().selected.length, 2)
+  assert.equal(h.storage.get('dsh-workspace-filter.selection.v1'), JSON.stringify(['w1', 'w3']))
+  h.filter.toggle('w1')
+  assert.deepEqual(h.visibleIds(), ['s4'])
+  h.filter.clear()
+  assert.deepEqual(h.visibleIds(), ['s1', 's2', 's3', 's4', 'sX'])
+  assert.equal(h.filter.getState().selected.length, 0)
+})
+
+test('非单列表分组不过滤，切回单列表后恢复筛选', () => {
+  const h = createHarness({ groupBy: 'workspace' })
+  h.filter.applyFilter()
+  assert.equal(h.filter.getState().flat, false)
+  h.filter.toggle('w1')
+  assert.deepEqual(h.visibleIds(), ['s1', 's2', 's3', 's4', 'sX'])
+  h.setGroupBy('flat')
+  h.filter.applyFilter()
+  assert.equal(h.filter.getState().flat, true)
+  assert.deepEqual(h.visibleIds(), ['s1', 's2'])
+})
+
+test('拖拽落点调用 workspaces.insertBefore，可移到末尾和任意位置', async () => {
+  const h = createHarness()
+  await h.filter.reorder('w1', 'w3', 'after')
+  assert.deepEqual(h.insertCalls.at(-1), ['w1'])
+  assert.deepEqual(h.currentSnapshot().items.map((w) => w.workspaceId), ['w2', 'w3', 'w1'])
+  await h.filter.reorder('w1', 'w2', 'before')
+  assert.deepEqual(h.insertCalls.at(-1), ['w1', 'w2'])
+  assert.deepEqual(h.currentSnapshot().items.map((w) => w.workspaceId), ['w1', 'w2', 'w3'])
+  await h.filter.reorder('w1', 'w2', 'before')
+  assert.equal(h.insertCalls.length, 2, '位置没变时不应再调用 Host')
+})
+
+test('insertBefore 失败时记录错误并清除 busy 状态', async () => {
+  const h = createHarness()
+  h.workspaces.insertBefore = async () => { throw new Error('boom') }
+  await h.filter.reorder('w1', 'w3', 'after')
+  assert.equal(h.filter.getState().busy, false)
+  assert.match(h.filter.getState().error, /boom/)
+  assert.equal(h.hiddenIds().length, 0)
+})
+
+test('筛选后无可见会话时插入空提示，清空后移除', () => {
+  const h = createHarness({ sessionIds: ['s3'] })
+  h.filter.toggle('w1')
+  assert.deepEqual(h.visibleIds(), [])
+  assert.equal(h.emptyHints().length, 1)
+  h.filter.clear()
+  assert.deepEqual(h.visibleIds(), ['s3'])
+  assert.equal(h.emptyHints().length, 0)
+})
+
+test('工作区被删除后自动剔除失效的选择', () => {
+  const h = createHarness()
+  h.filter.toggle('w1')
+  h.filter.toggle('w3')
+  assert.equal(h.filter.getState().selected.length, 2)
+  h.setSnapshot({ ...h.currentSnapshot(), items: h.currentSnapshot().items.filter((w) => w.workspaceId !== 'w3') })
+  assert.deepEqual(Array.from(h.filter.getState().selected), ['w1'])
+  assert.equal(h.storage.get('dsh-workspace-filter.selection.v1'), JSON.stringify(['w1']))
+})
+
+test('effect cleanup 恢复被隐藏的行', () => {
+  const h = createHarness()
+  h.filter.toggle('w1')
+  assert.deepEqual(h.hiddenIds(), ['s3', 's4', 'sX'])
+  for (const dispose of h.cleanups.reverse()) dispose()
+  assert.deepEqual(h.hiddenIds(), [])
+})

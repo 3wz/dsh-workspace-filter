@@ -1,0 +1,544 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-workspace-filter',
+  factory(require) {
+    /*__LOGIC__*/
+
+    const React = require('react')
+    const ReactDOM = require('react-dom')
+    const h = React.createElement
+    const { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } = React
+    const createPortal = ReactDOM.createPortal || ((node) => node)
+
+    const NS = 'workspaceFilter'
+    const DICT = {
+      zh: {
+        'button.label': '按工作区筛选会话',
+        'button.labelSelected': '按工作区筛选会话，已选 {n} 个工作区',
+        'panel.title': '按工作区筛选',
+        'panel.all': '全部会话',
+        'panel.allHint': '不选工作区，显示全部',
+        'panel.hint': '勾选工作区后，单列表只显示这些工作区的会话。',
+        'panel.clear': '清除筛选',
+        'panel.selectedCount': '已选 {n} 个工作区 · 单列表只显示它们的会话',
+        'panel.selectedNone': '未筛选 · 显示全部会话',
+        'panel.notFlat': '当前不是「单列表」分组；筛选只在单列表下生效。',
+        'panel.loading': '正在加载工作区…',
+        'panel.empty': '还没有工作区',
+        'panel.dragHint': '拖动右侧把手调整顺序，会同步到「按工作区」分组。也可聚焦把手后按 ↑ ↓。',
+        'panel.dragHandle': '调整工作区顺序',
+        'panel.reorderFailed': '调整顺序失败：{msg}',
+        'panel.sessions': '{n} 个会话',
+        'empty.text': '所选工作区在单列表里没有会话',
+        'empty.clear': '清除筛选',
+        'defaultWorkspace': '默认工作区',
+      },
+      en: {
+        'button.label': 'Filter sessions by workspace',
+        'button.labelSelected': 'Filter sessions by workspace, {n} selected',
+        'panel.title': 'Filter by workspace',
+        'panel.all': 'All sessions',
+        'panel.allHint': 'No workspace selected',
+        'panel.hint': 'Pick workspaces to show only their sessions in the single list.',
+        'panel.clear': 'Clear filter',
+        'panel.selectedCount': '{n} workspace(s) selected · single list shows only their sessions',
+        'panel.selectedNone': 'No filter · showing all sessions',
+        'panel.notFlat': 'The current grouping is not "Single list"; filtering applies to the single list only.',
+        'panel.loading': 'Loading workspaces…',
+        'panel.empty': 'No workspaces yet',
+        'panel.dragHint': 'Drag the handle to reorder; the workspace grouping follows. Or focus a handle and press the arrow keys.',
+        'panel.dragHandle': 'Reorder workspace',
+        'panel.reorderFailed': 'Reorder failed: {msg}',
+        'panel.sessions': '{n} sessions',
+        'empty.text': 'No sessions from the selected workspaces in the single list',
+        'empty.clear': 'Clear filter',
+        'defaultWorkspace': 'Default workspace',
+      },
+    }
+
+    const CSS = [
+      '[data-slot="sidebar.workspaces"] [data-row-key^="session:"][data-dsh-wsf-hidden="true"] { display: none !important; }',
+      'button[data-wsf-button] { position: relative; }',
+      'button[data-wsf-button][data-wsf-filtering="true"] { color: var(--dsw-alias-state-business-primary); }',
+      'button[data-wsf-button][data-wsf-filtering="true"]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-business-primary); pointer-events: none; }',
+      '.dsh-wsf-panel { position: fixed; z-index: 1200; box-sizing: border-box; width: 300px; max-width: calc(100vw - 16px); display: flex; flex-direction: column; gap: 4px; padding: 10px 6px 8px; border: 0; border-radius: 12px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); --dsw-elevation-stroke-color: var(--dsw-alias-border-l1); box-shadow: var(--dsw-elevation-prominent); font: inherit; font-size: 13px; line-height: 1.4; text-align: left; }',
+      '.dsh-wsf-panel:focus { outline: none; }',
+      '.dsh-wsf-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px 0 8px; }',
+      '.dsh-wsf-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }',
+      '.dsh-wsf-clear { flex: none; border: 0; background: transparent; color: var(--dsw-alias-link); cursor: pointer; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; }',
+      '.dsh-wsf-clear:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }',
+      '.dsh-wsf-clear:disabled { opacity: 0.4; cursor: default; }',
+      '.dsh-wsf-sub { padding: 0 8px 4px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }',
+      '.dsh-wsf-note { margin: 0 6px 2px; padding: 6px 8px; border-radius: 8px; background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-secondary); font-size: 12px; }',
+      '.dsh-wsf-list { display: flex; flex-direction: column; overflow-y: auto; max-height: min(50vh, 380px); padding: 0; margin: 0; }',
+      '.dsh-wsf-item { display: flex; align-items: center; gap: 4px; flex: none; min-height: 34px; padding: 0 2px 0 6px; border-radius: 8px; }',
+      '.dsh-wsf-item:hover { background: var(--dsw-alias-interactive-bg-hover); }',
+      '.dsh-wsf-item[data-drop="before"] { box-shadow: inset 0 2px 0 var(--dsw-alias-state-business-primary); }',
+      '.dsh-wsf-item[data-drop="after"] { box-shadow: inset 0 -2px 0 var(--dsw-alias-state-business-primary); }',
+      '.dsh-wsf-item[data-dragging="true"] { opacity: 0.4; }',
+      '.dsh-wsf-item label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 2px; cursor: pointer; }',
+      '.dsh-wsf-check { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--dsw-alias-state-business-primary); cursor: pointer; }',
+      '.dsh-wsf-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary); font-size: 13px; }',
+      '.dsh-wsf-count { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.dsh-wsf-handle { flex: none; width: 24px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--dsw-alias-label-tertiary); cursor: grab; }',
+      '.dsh-wsf-handle:hover { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-interactive-bg-hover); }',
+      '.dsh-wsf-handle:active { cursor: grabbing; }',
+      '.dsh-wsf-handle:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }',
+      '.dsh-wsf-sep { flex: none; height: 1px; margin: 4px 6px; background: var(--dsw-alias-border-l2); }',
+      '.dsh-wsf-foot { padding: 2px 8px 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.dsh-wsf-error { margin: 0 6px; padding: 4px 6px; border-radius: 6px; color: var(--dsw-alias-state-error-primary); font-size: 12px; }',
+      '.dsh-wsf-loading { padding: 12px 8px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }',
+      '.dsh-wsf-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 12px 10px; color: var(--dsw-alias-label-tertiary); font-size: 12px; text-align: center; }',
+      '.dsh-wsf-empty button { border: 0; background: transparent; color: var(--dsw-alias-link); cursor: pointer; font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 6px; }',
+      '.dsh-wsf-empty button:hover { background: var(--dsw-alias-interactive-bg-hover); }',
+    ].join('\n')
+
+    const STYLE_ID = 'dsh-workspace-filter:style'
+    const BUTTON_ATTR = 'data-wsf-button'
+    const HIDDEN_ATTR = 'data-dsh-wsf-hidden'
+    const EMPTY_ATTR = 'data-dsh-wsf-empty'
+    const SLOT_ROOT = '[data-slot="sidebar.workspaces"]'
+
+    function fmt(template, params) {
+      return String(template).replace(/\{(\w+)\}/g, (match, key) => (params && key in params ? String(params[key]) : match))
+    }
+
+    function safeGet(key) {
+      try { return window.localStorage.getItem(key) } catch { return null }
+    }
+
+    function safeSet(key, value) {
+      try { window.localStorage.setItem(key, value) } catch { /* 存储不可用时仅本次会话生效 */ }
+    }
+
+    /** 读内置视图存储里的 groupBy；读不到返回 null。 */
+    function readViewGroupBy() {
+      try {
+        const store = window.localStorage
+        let key = null
+        if (store.getItem(VIEW_STORE_PREFIX) !== null) key = VIEW_STORE_PREFIX
+        else {
+          for (let i = 0; i < store.length; i += 1) {
+            const candidate = store.key(i)
+            if (candidate && candidate.startsWith(VIEW_STORE_PREFIX)) { key = candidate; break }
+          }
+        }
+        if (key === null) return null
+        const parsed = JSON.parse(store.getItem(key) || 'null')
+        return parsed && typeof parsed.groupBy === 'string' ? parsed.groupBy : null
+      } catch {
+        return null
+      }
+    }
+
+    /** 把一组带箭头函数方法的控制器对象暴露给 React 组件。 */
+    function createController(ctx, t) {
+      const workspaces = ctx.get('workspaces')
+      const source = workspaces.list
+      const listeners = new Set()
+      let selected = new Set(parseSelection(safeGet(SELECTION_STORAGE_KEY)))
+      let open = false
+      let busy = false
+      let error = null
+      let scheduled = false
+      let rafId = null
+      let flat = detectFlat()
+      let state = null
+
+      function detectFlat() {
+        const hasWorkspaceRows = document.querySelector(SLOT_ROOT + ' [data-row-key^="workspace:"]') !== null
+        return isFlatModeFromView(readViewGroupBy(), hasWorkspaceRows)
+      }
+
+      function publish() {
+        state = { open, selected: [...selected], busy, error, flat }
+        for (const listener of listeners) {
+          try { listener() } catch (err) { console.error('[dsh-workspace-filter] listener failed:', err) }
+        }
+      }
+
+      function applyFilter() {
+        const snapshot = source.getSnapshot()
+        const ready = snapshot?.phase === 'ready'
+        const items = Array.isArray(snapshot?.items) ? snapshot.items : []
+        const flatNow = detectFlat()
+        if (flatNow !== flat) { flat = flatNow; publish() }
+        const filtering = ready && selected.size > 0
+        const ownerMap = buildOwnerMap(items)
+        const root = document.querySelector(SLOT_ROOT) || document
+        const rows = root.querySelectorAll('[data-row-key^="session:"]')
+        let total = 0
+        let visible = 0
+        for (const row of rows) {
+          const key = row.getAttribute('data-row-key') || ''
+          if (!key.startsWith('session:')) continue
+          total += 1
+          const sessionId = key.slice('session:'.length)
+          const show = decideRowVisibility({ filtering, flat: flatNow, selectedSet: selected, ownerMap, sessionId })
+          const hiddenNow = row.getAttribute(HIDDEN_ATTR) === 'true'
+          if (!show && !hiddenNow) row.setAttribute(HIDDEN_ATTR, 'true')
+          else if (show && hiddenNow) row.removeAttribute(HIDDEN_ATTR)
+          if (show) visible += 1
+        }
+        syncEmptyHint(filtering && flatNow && total > 0 && visible === 0)
+      }
+
+      function syncEmptyHint(show) {
+        const existing = document.querySelectorAll('[' + EMPTY_ATTR + ']')
+        if (!show) { for (const node of existing) node.remove(); return }
+        const area = document.querySelector('[data-sidebar-list-area]')
+        if (!area) return
+        if (existing.length === 1 && existing[0].parentElement === area) return
+        for (const node of existing) node.remove()
+        const box = document.createElement('div')
+        box.className = 'dsh-wsf-empty'
+        box.setAttribute(EMPTY_ATTR, '')
+        const text = document.createElement('div')
+        text.textContent = t('empty.text')
+        const clear = document.createElement('button')
+        clear.type = 'button'
+        clear.textContent = t('empty.clear')
+        clear.addEventListener('click', () => { commitSelection(new Set()) })
+        box.append(text, clear)
+        area.appendChild(box)
+      }
+
+      function scheduleApply() {
+        if (scheduled) return
+        scheduled = true
+        const run = () => { scheduled = false; rafId = null; applyFilter() }
+        if (typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(run)
+        else rafId = setTimeout(run, 16)
+      }
+
+      function commitSelection(next) {
+        selected = next
+        safeSet(SELECTION_STORAGE_KEY, serializeSelection([...selected]))
+        error = null
+        applyFilter()
+        publish()
+      }
+
+      function onSnapshot() {
+        const snapshot = source.getSnapshot()
+        if (snapshot?.phase === 'ready' && Array.isArray(snapshot.items)) {
+          const kept = pruneSelection([...selected], snapshot.items)
+          if (kept.length !== selected.size) {
+            selected = new Set(kept)
+            safeSet(SELECTION_STORAGE_KEY, serializeSelection(kept))
+            publish()
+          }
+        }
+        applyFilter()
+      }
+
+      function onMutations() { scheduleApply() }
+
+      function cleanupDom() {
+        if (rafId !== null) {
+          if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
+          else clearTimeout(rafId)
+          rafId = null
+        }
+        scheduled = false
+        for (const node of document.querySelectorAll('[' + EMPTY_ATTR + ']')) node.remove()
+        for (const row of document.querySelectorAll('[' + HIDDEN_ATTR + ']')) row.removeAttribute(HIDDEN_ATTR)
+      }
+
+      async function reorder(draggedId, targetId, place) {
+        if (busy) return
+        const snapshot = source.getSnapshot()
+        const order = (snapshot?.items || []).map((workspace) => workspace.workspaceId)
+        const request = computeInsertBefore(order, draggedId, targetId, place)
+        if (request === null) return
+        busy = true
+        error = null
+        publish()
+        try {
+          await workspaces.insertBefore(draggedId, request.beforeId)
+        } catch (err) {
+          error = String((err && err.message) || err)
+        } finally {
+          busy = false
+          publish()
+        }
+      }
+
+      const controller = {
+        subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
+        getState() { return state },
+        subscribeWorkspaces(listener) { return source.subscribe(listener) },
+        getWorkspacesSnapshot() { return source.getSnapshot() },
+        toggle(workspaceId) {
+          const next = new Set(selected)
+          if (next.has(workspaceId)) next.delete(workspaceId)
+          else next.add(workspaceId)
+          commitSelection(next)
+        },
+        clear() { commitSelection(new Set()) },
+        openPanel() { if (!open) { open = true; publish() } },
+        closePanel() { if (open) { open = false; publish() } },
+        togglePanel() { open = !open; publish() },
+        reorder,
+        applyFilter,
+        attach() {
+          const unsubscribe = source.subscribe(onSnapshot)
+          const observer = new MutationObserver(onMutations)
+          observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-row-key'] })
+          const initial = setTimeout(() => applyFilter(), 0)
+          return () => {
+            clearTimeout(initial)
+            unsubscribe()
+            observer.disconnect()
+            cleanupDom()
+          }
+        },
+      }
+      publish()
+      return controller
+    }
+
+    function GripIcon() {
+      const dots = [[4, 3], [8, 3], [4, 8], [8, 8], [4, 13], [8, 13]]
+      return h('svg', { width: 12, height: 16, viewBox: '0 0 12 16', fill: 'currentColor', 'aria-hidden': true },
+        dots.map(([cx, cy]) => h('circle', { key: cx + '-' + cy, cx, cy, r: 1.15 })))
+    }
+
+    function FunnelIcon() {
+      return h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
+        h('path', { d: 'M2.5 3.5h11l-4.3 5.1v3.9l-2.4 1V8.6L2.5 3.5Z', stroke: 'currentColor', strokeWidth: 1.3, strokeLinejoin: 'round', strokeLinecap: 'round' }))
+    }
+
+    /** 按钮 + 工作区筛选面板；面板 portal 到 body，避免被侧边栏 header 的 overflow 裁剪。 */
+    function FilterControl({ filter, t }) {
+      const state = useSyncExternalStore(filter.subscribe, filter.getState, filter.getState)
+      const wsSnapshot = useSyncExternalStore(filter.subscribeWorkspaces, filter.getWorkspacesSnapshot, filter.getWorkspacesSnapshot)
+      const buttonRef = useRef(null)
+      const panelRef = useRef(null)
+      const dragRef = useRef(null)
+      const [pos, setPos] = useState(null)
+      const [drag, setDrag] = useState(null)
+      const items = Array.isArray(wsSnapshot?.items) ? wsSnapshot.items : []
+      const phase = wsSnapshot?.phase
+      const selectedCount = state.selected.length
+      const selectedSet = new Set(state.selected)
+      const order = items.map((workspace) => workspace.workspaceId)
+
+      useLayoutEffect(() => {
+        if (!state.open) { setPos(null); return }
+        const place = () => {
+          const anchor = buttonRef.current
+          if (!anchor) return
+          const rect = anchor.getBoundingClientRect()
+          const panel = panelRef.current
+          const vw = window.innerWidth
+          const vh = window.innerHeight
+          const width = panel ? panel.offsetWidth : Math.min(300, vw - 16)
+          const height = panel ? panel.offsetHeight : 0
+          const left = Math.max(8, Math.min(rect.right - width, Math.max(8, vw - width - 8)))
+          let top = rect.bottom + 6
+          if (height > 0 && top + height > vh - 8) {
+            const above = rect.top - 6 - height
+            top = above >= 8 ? above : Math.max(8, vh - 8 - height)
+          }
+          const next = { left: Math.round(left), top: Math.round(top) }
+          setPos((previous) => (previous && previous.left === next.left && previous.top === next.top ? previous : next))
+        }
+        place()
+        const frame = requestAnimationFrame(place)
+        window.addEventListener('resize', place)
+        window.addEventListener('scroll', place, true)
+        return () => {
+          cancelAnimationFrame(frame)
+          window.removeEventListener('resize', place)
+          window.removeEventListener('scroll', place, true)
+        }
+      }, [state.open, items.length, phase])
+
+      useEffect(() => {
+        if (!state.open) return undefined
+        const onPointerDown = (event) => {
+          const panel = panelRef.current
+          const anchor = buttonRef.current
+          if (panel && panel.contains(event.target)) return
+          if (anchor && anchor.contains(event.target)) return
+          filter.closePanel()
+        }
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') return
+          filter.closePanel()
+          if (buttonRef.current) buttonRef.current.focus()
+        }
+        document.addEventListener('pointerdown', onPointerDown, true)
+        document.addEventListener('keydown', onKeyDown, true)
+        return () => {
+          document.removeEventListener('pointerdown', onPointerDown, true)
+          document.removeEventListener('keydown', onKeyDown, true)
+        }
+      }, [state.open])
+
+      const labelOf = (workspace) => workspaceLabel(workspace, t('defaultWorkspace'))
+
+      const startDrag = (workspaceId) => (event) => {
+        if (state.busy) { event.preventDefault(); return }
+        dragRef.current = { id: workspaceId, overId: null, place: null }
+        setDrag(dragRef.current)
+        try {
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('text/plain', workspaceId)
+        } catch { /* 某些环境 dataTransfer 只读，落点仍按当前行计算 */ }
+      }
+      const endDrag = () => { dragRef.current = null; setDrag(null) }
+      const overItem = (workspaceId) => (event) => {
+        const active = dragRef.current
+        if (!active || active.id === workspaceId || state.busy) return
+        event.preventDefault()
+        try { event.dataTransfer.dropEffect = 'move' } catch { /* 忽略 */ }
+        const rect = event.currentTarget.getBoundingClientRect()
+        const place = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+        if (active.overId !== workspaceId || active.place !== place) {
+          dragRef.current = { ...active, overId: workspaceId, place }
+          setDrag(dragRef.current)
+        }
+      }
+      const leaveItem = (workspaceId) => (event) => {
+        const active = dragRef.current
+        if (!active || active.overId !== workspaceId) return
+        if (event.relatedTarget && event.currentTarget.contains(event.relatedTarget)) return
+        dragRef.current = { ...active, overId: null, place: null }
+        setDrag(dragRef.current)
+      }
+      const dropOnItem = (workspaceId) => (event) => {
+        const active = dragRef.current
+        if (!active) return
+        event.preventDefault()
+        const rect = event.currentTarget.getBoundingClientRect()
+        const place = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+        const draggedId = active.id
+        endDrag()
+        if (draggedId !== workspaceId) filter.reorder(draggedId, workspaceId, place)
+      }
+      const onHandleKeyDown = (workspaceId) => (event) => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+        event.preventDefault()
+        const index = order.indexOf(workspaceId)
+        if (index < 0 || state.busy) return
+        if (event.key === 'ArrowUp' && index > 0) filter.reorder(workspaceId, order[index - 1], 'before')
+        else if (event.key === 'ArrowDown' && index < order.length - 1) filter.reorder(workspaceId, order[index + 1], 'after')
+      }
+
+      const button = h('button', {
+        ref: buttonRef,
+        type: 'button',
+        [BUTTON_ATTR]: '',
+        'data-wsf-filtering': selectedCount > 0 ? 'true' : 'false',
+        'aria-label': selectedCount > 0 ? fmt(t('button.labelSelected'), { n: selectedCount }) : t('button.label'),
+        'aria-haspopup': 'dialog',
+        'aria-expanded': state.open ? 'true' : 'false',
+        title: selectedCount > 0 ? fmt(t('button.labelSelected'), { n: selectedCount }) : t('button.label'),
+        onClick: () => filter.togglePanel(),
+      }, h(FunnelIcon))
+
+      const panel = state.open ? createPortal(h('div', {
+        ref: panelRef,
+        className: 'dsh-wsf-panel',
+        role: 'dialog',
+        'aria-label': t('panel.title'),
+        tabIndex: -1,
+        style: pos ? { left: pos.left + 'px', top: pos.top + 'px' } : { left: '8px', top: '8px', visibility: 'hidden' },
+      },
+        h('div', { className: 'dsh-wsf-head' },
+          h('span', { className: 'dsh-wsf-title' }, t('panel.title')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-wsf-clear',
+            disabled: selectedCount === 0,
+            onClick: () => filter.clear(),
+          }, t('panel.clear'))),
+        h('div', { className: 'dsh-wsf-sub' }, t('panel.hint')),
+        !state.flat && h('div', { className: 'dsh-wsf-note' }, t('panel.notFlat')),
+        h('div', { className: 'dsh-wsf-list', role: 'group', 'aria-label': t('panel.title') },
+          h('div', { className: 'dsh-wsf-item' },
+            h('label', null,
+              h('input', {
+                type: 'checkbox',
+                className: 'dsh-wsf-check',
+                checked: selectedCount === 0,
+                onChange: () => filter.clear(),
+              }),
+              h('span', { className: 'dsh-wsf-name' }, t('panel.all')),
+              h('span', { className: 'dsh-wsf-count' }, t('panel.allHint')))),
+          items.length > 0 && h('div', { className: 'dsh-wsf-sep' }),
+          phase !== 'ready' && items.length === 0 && h('div', { className: 'dsh-wsf-loading' }, t('panel.loading')),
+          phase === 'ready' && items.length === 0 && h('div', { className: 'dsh-wsf-loading' }, t('panel.empty')),
+          items.map((workspace) => {
+            const id = workspace.workspaceId
+            const label = labelOf(workspace)
+            const count = Array.isArray(workspace.sessionIds) ? workspace.sessionIds.length : 0
+            const isSelected = selectedSet.has(id)
+            const active = drag && drag.id === id
+            const drop = drag && drag.overId === id ? drag.place : undefined
+            return h('div', {
+              key: id,
+              className: 'dsh-wsf-item',
+              'data-workspace-id': id,
+              'data-drop': drop,
+              'data-dragging': active ? 'true' : undefined,
+              onDragOver: overItem(id),
+              onDragLeave: leaveItem(id),
+              onDrop: dropOnItem(id),
+            },
+              h('label', null,
+                h('input', {
+                  type: 'checkbox',
+                  className: 'dsh-wsf-check',
+                  checked: isSelected,
+                  onChange: () => filter.toggle(id),
+                }),
+                h('span', { className: 'dsh-wsf-name', title: label }, label),
+                h('span', { className: 'dsh-wsf-count', title: fmt(t('panel.sessions'), { n: count }) }, String(count))),
+              h('span', {
+                className: 'dsh-wsf-handle',
+                draggable: !state.busy,
+                role: 'button',
+                tabIndex: 0,
+                'aria-label': t('panel.dragHandle') + '：' + label,
+                title: t('panel.dragHandle'),
+                onDragStart: startDrag(id),
+                onDragEnd: endDrag,
+                onKeyDown: onHandleKeyDown(id),
+              }, h(GripIcon)))
+          })),
+        h('div', { className: 'dsh-wsf-foot' },
+          selectedCount > 0 ? fmt(t('panel.selectedCount'), { n: selectedCount }) : t('panel.selectedNone')),
+        h('div', { className: 'dsh-wsf-foot' }, t('panel.dragHint')),
+        state.error && h('div', { className: 'dsh-wsf-error', role: 'alert' }, fmt(t('panel.reorderFailed'), { msg: state.error })),
+      ), document.body) : null
+
+      return h(React.Fragment, null, button, panel)
+    }
+
+    return {
+      inject: ['slots', 'workspaces', 'locale'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, DICT), 'dsh-workspace-filter: dictionaries')
+        const t = ctx.locale.bind(NS)
+        const controller = createController(ctx, t)
+        ctx.effect(() => {
+          document.getElementById(STYLE_ID)?.remove()
+          const style = document.createElement('style')
+          style.id = STYLE_ID
+          style.textContent = CSS
+          document.head.appendChild(style)
+          return () => { style.remove() }
+        }, 'dsh-workspace-filter: styles')
+        ctx.effect(() => controller.attach(), 'dsh-workspace-filter: list filter')
+        ctx.slots.inject('sidebar.workspaces.header.action', () => ctx.slots.register({
+          name: 'sidebar.workspaces.header.action',
+          id: 'workspace-filter',
+          order: 50,
+          inject: () => ({ filter: controller, t }),
+        }, FilterControl))
+      },
+    }
+  },
+})

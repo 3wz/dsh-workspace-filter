@@ -1,0 +1,4 @@
+# Host 端入口：没有服务端逻辑，只把客户端模块 dsh-workspace-filter 挂进当前 profile。
+- insert:
+    - id: workspace-filter
+      name: dsh-workspace-filter
