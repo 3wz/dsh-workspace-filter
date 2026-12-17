@@ -15,8 +15,8 @@ DeepSeek Harness（DSH）侧边栏的「工作区筛选」插件：在**单列�
 
 ## 安装
 
-1. 打开 DSH 的插件管理页，选择「添加插件」并指向本仓库目录（或先 `git clone` 到本地）。
-2. 也可以用 CLI：`dsh plugin --profile desktop add <本地目录或 tgz>`。
+1. 从 npm 安装：`dsh plugin --profile desktop add dsh-workspace-filter`（或在 DSH 插件管理页添加包名 `dsh-workspace-filter`）。
+2. 从本地目录安装：插件管理页选「添加插件」指向本仓库目录（或 `git clone` 到本地），或 `dsh plugin --profile desktop add <本地目录或 tgz>`。
 3. 安装后刷新页面（或重启桌面端）让客户端模块加载。
 
 要求 DSH `^0.3.0-rc.3`（开发与验证基于 0.3.0-rc.3）。
