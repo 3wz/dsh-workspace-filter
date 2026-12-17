@@ -97,6 +97,7 @@ window.__ModuleLoader__.load({
 
     const React = require('react')
     const ReactDOM = require('react-dom')
+    const ReactDOMClient = require('react-dom/client')
     const h = React.createElement
     const { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } = React
     const createPortal = ReactDOM.createPortal || ((node) => node)
@@ -149,7 +150,10 @@ window.__ModuleLoader__.load({
 
     const CSS = [
       '[data-slot="sidebar.workspaces"] [data-row-key^="session:"][data-dsh-wsf-hidden="true"] { display: none !important; }',
-      'button[data-wsf-button] { position: relative; }',
+      '[data-dsh-wsf-host] { display: inline-flex; align-items: center; flex: none; }',
+      'button[data-wsf-button] { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: none; border-radius: var(--dsw-radius-sm, 6px); padding: 0; background: transparent; cursor: pointer; color: var(--dsw-alias-label-secondary); }',
+      'button[data-wsf-button]:hover { background: var(--dsw-alias-interactive-bg-hover); }',
+      'button[data-wsf-button]:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }',
       'button[data-wsf-button][data-wsf-filtering="true"] { color: var(--dsw-alias-state-business-primary); }',
       'button[data-wsf-button][data-wsf-filtering="true"]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-business-primary); pointer-events: none; }',
       '.dsh-wsf-panel { position: fixed; z-index: 1200; box-sizing: border-box; width: 300px; max-width: calc(100vw - 16px); display: flex; flex-direction: column; gap: 4px; padding: 10px 6px 8px; border: 0; border-radius: 12px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); --dsw-elevation-stroke-color: var(--dsw-alias-border-l1); box-shadow: var(--dsw-elevation-prominent); font: inherit; font-size: 13px; line-height: 1.4; text-align: left; }',
@@ -202,6 +206,22 @@ window.__ModuleLoader__.load({
       try { window.localStorage.setItem(key, value) } catch { /* 存储不可用时仅本次会话生效 */ }
     }
 
+    /** 轻量诊断：把 apply/注册/渲染走到哪一步写进 localStorage，便于在页面里排查加载问题。 */
+    const DIAG_KEY = 'dsh-workspace-filter.diag'
+    function diag(step, detail) {
+      try {
+        const prev = JSON.parse(safeGet(DIAG_KEY) || '{}')
+        const steps = Array.isArray(prev.steps) ? prev.steps : []
+        steps.push(detail === undefined ? step : step + ': ' + String(detail).slice(0, 600))
+        prev.steps = steps.slice(-40)
+        prev.last = step
+        prev.at = Date.now()
+        safeSet(DIAG_KEY, JSON.stringify(prev))
+      } catch { /* 诊断失败不影响功能 */ }
+    }
+    let renderEnterLogged = false
+    let renderOkLogged = false
+
     /** 读内置视图存储里的 groupBy；读不到返回 null。 */
     function readViewGroupBy() {
       try {
@@ -232,6 +252,7 @@ window.__ModuleLoader__.load({
       let busy = false
       let error = null
       let scheduled = false
+      let ensure = null
       let rafId = null
       let flat = detectFlat()
       let state = null
@@ -297,7 +318,7 @@ window.__ModuleLoader__.load({
       function scheduleApply() {
         if (scheduled) return
         scheduled = true
-        const run = () => { scheduled = false; rafId = null; applyFilter() }
+        const run = () => { scheduled = false; rafId = null; applyFilter(); if (ensure) ensure() }
         if (typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(run)
         else rafId = setTimeout(run, 16)
       }
@@ -372,12 +393,14 @@ window.__ModuleLoader__.load({
         togglePanel() { open = !open; publish() },
         reorder,
         applyFilter,
-        attach() {
+        attach(ensureMounted) {
+          ensure = typeof ensureMounted === 'function' ? ensureMounted : null
           const unsubscribe = source.subscribe(onSnapshot)
           const observer = new MutationObserver(onMutations)
           observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-row-key'] })
-          const initial = setTimeout(() => applyFilter(), 0)
+          const initial = setTimeout(() => { applyFilter(); if (ensure) ensure() }, 0)
           return () => {
+            ensure = null
             clearTimeout(initial)
             unsubscribe()
             observer.disconnect()
@@ -402,6 +425,7 @@ window.__ModuleLoader__.load({
 
     /** 按钮 + 工作区筛选面板；面板 portal 到 body，避免被侧边栏 header 的 overflow 裁剪。 */
     function FilterControl({ filter, t }) {
+      if (!renderEnterLogged) { renderEnterLogged = true; diag('render:enter') }
       const state = useSyncExternalStore(filter.subscribe, filter.getState, filter.getState)
       const wsSnapshot = useSyncExternalStore(filter.subscribeWorkspaces, filter.getWorkspacesSnapshot, filter.getWorkspacesSnapshot)
       const buttonRef = useRef(null)
@@ -606,31 +630,81 @@ window.__ModuleLoader__.load({
         state.error && h('div', { className: 'dsh-wsf-error', role: 'alert' }, fmt(t('panel.reorderFailed'), { msg: state.error })),
       ), document.body) : null
 
+      if (!renderOkLogged) { renderOkLogged = true; diag('render:ok') }
       return h(React.Fragment, null, button, panel)
     }
 
+    /** 找到运行版侧边栏 header 的操作容器（宽模式才渲染「视图选项」按钮）。 */
+    function findHeaderActions(header) {
+      if (!header) return null
+      const view = [...header.querySelectorAll('button')].find((b) => /视图选项|View options/i.test(b.getAttribute('aria-label') || ''))
+      if (!view) return null
+      let el = view
+      while (el.parentElement && el.parentElement !== header) el = el.parentElement
+      return el.parentElement === header ? el : null
+    }
+
+    /**
+     * 把筛选按钮挂到运行版侧边栏 header（视图选项/新建按钮之后）。
+     * DSH 0.3.0-rc.3 的 ui-workspace 没有 header.action 扩展槽，所以直接挂载，DOM 重建后由突变观察自动恢复。
+     */
+    function createButtonMount(controller, t) {
+      let host = null
+      let root = null
+      function unmount() {
+        if (root) {
+          try { root.unmount() } catch (err) { console.warn('[dsh-workspace-filter] unmount failed:', err) }
+          root = null
+        }
+        if (host) { host.remove(); host = null }
+      }
+      function sync() {
+        const header = document.querySelector('[data-sidebar-workspace-header]')
+        const container = header ? findHeaderActions(header) : null
+        if (!container) { unmount(); return }
+        if (host && host.parentElement === header && host.previousElementSibling === container) return
+        unmount()
+        host = document.createElement('span')
+        host.setAttribute('data-dsh-wsf-host', '')
+        container.insertAdjacentElement('afterend', host)
+        root = ReactDOMClient.createRoot(host)
+        root.render(h(FilterControl, { filter: controller, t }))
+      }
+      return { sync, unmount }
+    }
+
     return {
-      inject: ['slots', 'workspaces', 'locale'],
+      inject: ['workspaces', 'locale'],
       apply(ctx) {
-        ctx.effect(() => ctx.locale.register(NS, DICT), 'dsh-workspace-filter: dictionaries')
-        const t = ctx.locale.bind(NS)
-        const controller = createController(ctx, t)
-        ctx.effect(() => {
-          document.getElementById(STYLE_ID)?.remove()
-          const style = document.createElement('style')
-          style.id = STYLE_ID
-          style.textContent = CSS
-          document.head.appendChild(style)
-          return () => { style.remove() }
-        }, 'dsh-workspace-filter: styles')
-        ctx.effect(() => controller.attach(), 'dsh-workspace-filter: list filter')
-        ctx.slots.inject('sidebar.workspaces.header.action', () => ctx.slots.register({
-          name: 'sidebar.workspaces.header.action',
-          id: 'workspace-filter',
-          order: 50,
-          inject: () => ({ filter: controller, t }),
-        }, FilterControl))
+        try {
+          diag('apply:enter')
+          ctx.effect(() => ctx.locale.register(NS, DICT), 'dsh-workspace-filter: dictionaries')
+          diag('apply:locale')
+          const t = ctx.locale.bind(NS)
+          const controller = createController(ctx, t)
+          diag('apply:controller')
+          ctx.effect(() => {
+            document.getElementById(STYLE_ID)?.remove()
+            const style = document.createElement('style')
+            style.id = STYLE_ID
+            style.textContent = CSS
+            document.head.appendChild(style)
+            return () => { style.remove() }
+          }, 'dsh-workspace-filter: styles')
+          diag('apply:styles')
+          const mount = createButtonMount(controller, t)
+          ctx.effect(() => {
+            const detach = controller.attach(mount.sync)
+            mount.sync()
+            return () => { detach(); mount.unmount() }
+          }, 'dsh-workspace-filter: list filter')
+          diag('apply:done')
+        } catch (err) {
+          diag('apply:error', err && (err.stack || err))
+          throw err
+        }
       },
+      __testables: { createController, createButtonMount, findHeaderActions },
     }
   },
 })

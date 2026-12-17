@@ -23,17 +23,18 @@ DeepSeek Harness（DSH）侧边栏的「工作区筛选」插件：在**单列�
 
 ## 实现与边界
 
-- 按钮注册在内置 `sidebar.workspaces.header.action` 槽中；面板是插件的 React 组件，通过 portal 渲染到 `body`，样式只使用宿主 `--dsw-*` 主题变量（跟随明暗主题）。
-- DSH 0.3.0 的内置工作区浏览器没有「按工作区过滤」扩展点，因此会话过滤采用低侵入的 DOM 标记：插件给不属于所选工作区的 `[data-row-key^="session:"]` 行加 `data-dsh-wsf-hidden="true"`，再由插件样式 `display: none`。内置组件的状态不被改写；React 重新渲染行时由 `MutationObserver` 重新标记。
-- 因此本插件依赖内置侧边栏的以下契约：`[data-slot="sidebar.workspaces"]`、`[data-row-key="session:<id>"]`、`[data-row-key^="workspace:"]`、`[data-sidebar-list-area]`，以及 localStorage 键前缀 `dsh.workspace.view.v5`（读取 `groupBy`）。DSH 升级若改动这些结构，需要适配。
+- **按钮挂载**：运行版 DSH 0.3.0-rc.3 的 ui-workspace 没有可用的 header 扩展槽，因此插件把按钮 React 组件挂载到侧边栏标题栏 `[data-sidebar-workspace-header]` 的操作按钮（视图选项、新建）之后；面板通过 portal 渲染到 `body`，样式使用宿主 `--dsw-*` 主题变量（跟随明暗主题）。宿主重渲染后由 `MutationObserver` 自动恢复挂载；侧边栏折叠成窄轨（没有视图选项按钮）时不显示。
+- **会话过滤**：DSH 0.3.0 的内置工作区浏览器没有「按工作区过滤」扩展点，因此采用低侵入的 DOM 标记：插件给不属于所选工作区的 `[data-row-key^="session:"]` 行加 `data-dsh-wsf-hidden="true"`，再由插件样式 `display: none`。内置组件的状态不被改写；React 重新渲染行时由 `MutationObserver` 重新标记。
+- **依赖契约**：内置侧边栏的 `[data-slot="sidebar.workspaces"]`、`[data-sidebar-workspace-header]`、按钮的 `aria-label`（视图选项 / 添加工作区）、`[data-row-key="session:<id>"]`、`[data-row-key^="workspace:"]`、`[data-sidebar-list-area]`，以及 localStorage 键前缀 `dsh.workspace.view.v5`（读取 `groupBy`）。DSH 升级若改动这些结构，需要适配。
 - 过滤只作用于会话行；会话行由内置 `FlatList` / 搜索结果的渲染顺序决定，不改变内置排序。
 - 工作区顺序由 Host 持久化；`insertBefore` 的语义是「把工作区放到另一个工作区之前」，移动到末尾时不传锚点。
+- **诊断**：加载与注册过程会记录到 localStorage 的 `dsh-workspace-filter.diag`（最近 40 步），按钮不出现时可先看这一项。
 
 ## 开发
 
 ```bash
 node build.mjs   # 把 src/logic.js 内联进 src/client.js，生成 client.js
-node --test      # 纯逻辑、清单/模块加载与接线冒烟测试（22 条）
+node --test      # 纯逻辑、清单/模块加载与接线冒烟测试（23 条）
 ```
 
 - `src/logic.js`：不依赖 DOM 的纯逻辑（选择解析/清理、可见性判定、单列表判定、拖拽落点 → insertBefore 参数）。
@@ -44,6 +45,7 @@ node --test      # 纯逻辑、清单/模块加载与接线冒烟测试（22 条
 ## 已知限制
 
 - 筛选在「按工作区」「按工作区树」分组下不生效（有意为之）。
+- 侧边栏折叠为窄轨（或窄窗口下宿主不渲染视图选项按钮）时不显示筛选按钮。
 - 插件改动的是内置列表的 DOM 显示属性，不是内置组件的数据源；如果 DSH 后续内置了同类过滤或改写了侧边栏 DOM，应优先适配或迁移到官方扩展点。
 - 未做多账户/多窗口实时同步（`storage` 事件未订阅）；刷新页面后以本地存储为准。
 

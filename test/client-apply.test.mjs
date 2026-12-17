@@ -33,7 +33,7 @@ function sessionRow(id) {
   return el
 }
 
-function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4', 'sX'], insertEach = true } = {}) {
+function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4', 'sX'], insertEach = true, attachController = true } = {}) {
   const storage = new Map()
   if (groupBy !== null) storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy }))
   const baseItems = [
@@ -115,24 +115,22 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   sandbox.window.__ModuleLoader__ = { load(reg) { registration = reg } }
   vm.runInNewContext(code, sandbox, { filename: 'client.js' })
   const reactStub = { createElement: () => null, Fragment: 'fragment', useEffect() {}, useLayoutEffect() {}, useRef() {}, useState() {}, useSyncExternalStore() {} }
-  const plugin = registration.factory((name) => (name === 'react' ? reactStub : name === 'react-dom' ? { createPortal: (node) => node } : {}))
+  const plugin = registration.factory((name) => {
+    if (name === 'react') return reactStub
+    if (name === 'react-dom') return { createPortal: (node) => node }
+    if (name === 'react-dom/client') return { createRoot: () => ({ render() {}, unmount() {} }) }
+    return {}
+  })
   const cleanups = []
-  const slotCalls = []
   const ctx = {
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose) },
     locale: { register: () => () => {}, bind: () => (key) => key },
     get(name) { return name === 'workspaces' ? workspaces : undefined },
-    slots: {
-      inject(name, factory) { const entry = factory(); slotCalls.push({ name, entry }); return () => {} },
-      register(options, Component) { return { options, Component } },
-    },
   }
-  plugin.apply(ctx)
-  const registered = slotCalls[0]
-  const injected = registered.entry.options.inject()
-  const filter = injected.filter
+  const filter = plugin.__testables.createController(ctx, (key) => key)
+  if (attachController) cleanups.push(filter.attach())
   return {
-    filter, slotCalls, registered, storage, rows, area, hints, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces,
+    filter, storage, rows, area, hints, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces,
     currentSnapshot: () => snapshot,
     setSnapshot(next) { snapshot = next; for (const fn of snapshotListeners) fn() },
     setGroupBy(mode) { storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy: mode })) },
@@ -142,16 +140,31 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   }
 }
 
-test('apply 注册 header 槽按钮并注入 controller', () => {
+test('插件导出接口：inject、apply 与可测试入口', () => {
   const h = createHarness()
-  assert.equal(h.slotCalls.length, 1)
-  assert.equal(h.slotCalls[0].name, 'sidebar.workspaces.header.action')
-  assert.equal(h.slotCalls[0].entry.options.id, 'workspace-filter')
-  assert.equal(typeof h.slotCalls[0].entry.options.inject, 'function')
-  assert.equal(typeof h.slotCalls[0].entry.Component, 'function')
+  assert.ok(Array.isArray(h.plugin.inject))
+  assert.equal(h.plugin.inject.includes('workspaces'), true)
+  assert.equal(h.plugin.inject.includes('locale'), true)
+  assert.equal(typeof h.plugin.apply, 'function')
+  assert.equal(typeof h.plugin.__testables.createController, 'function')
+  assert.equal(typeof h.plugin.__testables.createButtonMount, 'function')
+  assert.equal(typeof h.plugin.__testables.findHeaderActions, 'function')
   assert.equal(typeof h.filter.toggle, 'function')
   assert.equal(h.filter.getState().selected.length, 0)
   assert.equal(h.filter.getState().flat, true)
+})
+
+test('apply() 完成接线：注册样式与列表监听，并可全部清理', () => {
+  const h = createHarness({ attachController: false })
+  const effects = []
+  const ctx = {
+    effect(fn) { const dispose = fn(); if (typeof dispose === 'function') effects.push(dispose) },
+    locale: { register: () => () => {}, bind: () => (key) => key },
+    get(name) { return name === 'workspaces' ? h.workspaces : undefined },
+  }
+  assert.doesNotThrow(() => h.plugin.apply(ctx))
+  assert.ok(effects.length >= 3)
+  for (const dispose of effects.reverse()) assert.doesNotThrow(dispose)
 })
 
 test('多选只显示所选工作区的会话，未归属会话隐藏；清空恢复全部', () => {

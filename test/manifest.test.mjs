@@ -43,7 +43,6 @@ test('client.js 注册模块并返回可用的插件对象', () => {
   assert.equal(registration.id, 'dsh-workspace-filter')
   const reactStub = { createElement: () => null, useEffect() {}, useLayoutEffect() {}, useRef() {}, useState() {}, useSyncExternalStore() {} }
   const plugin = registration.factory((name) => (name === 'react' ? reactStub : name === 'react-dom' ? { createPortal: (node) => node } : {}))
-  assert.ok(plugin.inject.includes('slots'))
   assert.ok(plugin.inject.includes('workspaces'))
   assert.ok(plugin.inject.includes('locale'))
   assert.equal(typeof plugin.apply, 'function')
@@ -51,7 +50,8 @@ test('client.js 注册模块并返回可用的插件对象', () => {
 
 test('client.js 包含核心标记与关键逻辑（构建产物已内联 logic）', () => {
   const code = readFileSync(join(root, 'client.js'), 'utf8')
-  assert.ok(code.includes('sidebar.workspaces.header.action'))
+  assert.ok(code.includes('data-sidebar-workspace-header'))
+  assert.ok(code.includes('insertAdjacentElement'))
   assert.ok(code.includes('computeInsertBefore'))
   assert.ok(code.includes("data-row-key^=\"session:\""))
   assert.ok(!code.includes('/*__LOGIC__*/'))
