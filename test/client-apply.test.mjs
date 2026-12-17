@@ -33,9 +33,10 @@ function sessionRow(id) {
   return el
 }
 
-function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4', 'sX'], insertEach = true, attachController = true } = {}) {
+function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4', 'sX'], insertEach = true, attachController = true, mode = null } = {}) {
   const storage = new Map()
   if (groupBy !== null) storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy }))
+  if (mode !== null) storage.set('dsh-workspace-filter.mode.v1', mode)
   const baseItems = [
     { workspaceId: 'w1', title: '项目 A', sessionIds: ['s1', 's2'] },
     { workspaceId: 'w2', title: '', sessionIds: ['s3'] },
@@ -62,7 +63,8 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     },
   }
   const rows = sessionIds.map(sessionRow)
-  const rootEl = { querySelectorAll(selector) { return selector === '[data-row-key^="session:"]' ? rows : [] } }
+  const wsRows = ['w1', 'w2', 'w3', 'ungrouped'].map((key) => { const el = fakeEl('div'); el.setAttribute('data-row-key', 'workspace:' + key); return el })
+  const rootEl = { querySelectorAll(selector) { if (selector === '[data-row-key^="session:"]') return rows; if (selector === '[data-row-key^="workspace:"]') return wsRows; return [] } }
   const area = fakeEl('div')
   const hints = []
   const workspaceRow = fakeEl('div')
@@ -80,7 +82,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     querySelectorAll(selector) {
       if (selector === '[data-row-key^="session:"]') return rows
       if (selector === '[data-dsh-wsf-empty]') return area.children.filter((el) => el.getAttribute && el.getAttribute('data-dsh-wsf-empty') !== null && !el.removed)
-      if (selector === '[data-dsh-wsf-hidden]') return rows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') === 'true')
+      if (selector === '[data-dsh-wsf-hidden]') return [...rows, ...wsRows].filter((r) => r.getAttribute('data-dsh-wsf-hidden') === 'true')
       return []
     },
   }
@@ -137,6 +139,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     emptyHints() { return area.children.filter((el) => el.getAttribute && el.getAttribute('data-dsh-wsf-empty') !== null && !el.removed) },
     hiddenIds() { return rows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') === 'true').map((r) => r.getAttribute('data-row-key').slice(8)) },
     visibleIds() { return rows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') !== 'true').map((r) => r.getAttribute('data-row-key').slice(8)) },
+    visibleGroupKeys() { return wsRows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') !== 'true').map((r) => r.getAttribute('data-row-key').slice(10)) },
   }
 }
 
@@ -151,7 +154,7 @@ test('插件导出接口：inject、apply 与可测试入口', () => {
   assert.equal(typeof h.plugin.__testables.findHeaderActions, 'function')
   assert.equal(typeof h.filter.toggle, 'function')
   assert.equal(h.filter.getState().selected.length, 0)
-  assert.equal(h.filter.getState().flat, true)
+  assert.equal(h.filter.getState().mode, 'multi')
 })
 
 test('apply() 完成接线：注册样式与列表监听，并可全部清理', () => {
@@ -185,16 +188,22 @@ test('多选只显示所选工作区的会话，未归属会话隐藏；清空�
   assert.equal(h.filter.getState().selected.length, 0)
 })
 
-test('非单列表分组不过滤，切回单列表后恢复筛选', () => {
+test('按工作区分组同样过滤：只显示所选工作区的会话行与工作区组行，未分组隐藏；清空恢复', () => {
   const h = createHarness({ groupBy: 'workspace' })
   h.filter.applyFilter()
-  assert.equal(h.filter.getState().flat, false)
+  assert.deepEqual(h.visibleGroupKeys(), ['w1', 'w2', 'w3', 'ungrouped'])
   h.filter.toggle('w1')
-  assert.deepEqual(h.visibleIds(), ['s1', 's2', 's3', 's4', 'sX'])
-  h.setGroupBy('flat')
-  h.filter.applyFilter()
-  assert.equal(h.filter.getState().flat, true)
   assert.deepEqual(h.visibleIds(), ['s1', 's2'])
+  assert.deepEqual(h.visibleGroupKeys(), ['w1'])
+  h.filter.toggle('w3')
+  assert.deepEqual(h.visibleIds(), ['s1', 's2', 's4'])
+  assert.deepEqual(h.visibleGroupKeys(), ['w1', 'w3'])
+  h.filter.setMode('single')
+  assert.deepEqual(h.visibleIds(), ['s1', 's2'])
+  assert.deepEqual(h.visibleGroupKeys(), ['w1'])
+  h.filter.clear()
+  assert.deepEqual(h.visibleIds(), ['s1', 's2', 's3', 's4', 'sX'])
+  assert.deepEqual(h.visibleGroupKeys(), ['w1', 'w2', 'w3', 'ungrouped'])
 })
 
 test('拖拽落点调用 workspaces.insertBefore，可移到末尾和任意位置', async () => {
@@ -236,6 +245,56 @@ test('工作区被删除后自动剔除失效的选择', () => {
   h.setSnapshot({ ...h.currentSnapshot(), items: h.currentSnapshot().items.filter((w) => w.workspaceId !== 'w3') })
   assert.deepEqual(Array.from(h.filter.getState().selected), ['w1'])
   assert.equal(h.storage.get('dsh-workspace-filter.selection.v1'), JSON.stringify(['w1']))
+})
+
+test('切换单选/多选：多选切单选保留第一个已选项，单选 select 替换选择，模式持久化', () => {
+  const h = createHarness()
+  assert.equal(h.filter.getState().mode, 'multi')
+  h.filter.toggle('w1')
+  h.filter.toggle('w3')
+  assert.deepEqual(h.visibleIds(), ['s1', 's2', 's4'])
+  h.filter.setMode('single')
+  assert.equal(h.filter.getState().mode, 'single')
+  assert.deepEqual(Array.from(h.filter.getState().selected), ['w1'])
+  assert.deepEqual(h.visibleIds(), ['s1', 's2'])
+  assert.equal(h.storage.get('dsh-workspace-filter.mode.v1'), 'single')
+  assert.equal(h.storage.get('dsh-workspace-filter.selection.v1'), JSON.stringify(['w1']))
+  h.filter.select('w3')
+  assert.deepEqual(Array.from(h.filter.getState().selected), ['w3'])
+  assert.deepEqual(h.visibleIds(), ['s4'])
+  h.filter.select('w2')
+  assert.deepEqual(Array.from(h.filter.getState().selected), ['w2'])
+  assert.deepEqual(h.visibleIds(), ['s3'])
+  h.filter.setMode('multi')
+  assert.equal(h.filter.getState().mode, 'multi')
+  assert.equal(h.storage.get('dsh-workspace-filter.mode.v1'), 'multi')
+  h.filter.toggle('w1')
+  assert.deepEqual(Array.from(h.filter.getState().selected), ['w2', 'w1'])
+  assert.deepEqual(h.visibleIds(), ['s1', 's2', 's3'])
+})
+
+test('单选模式：选中工作区后面板自动收起；多选不收起；可重新打开', () => {
+  const h = createHarness({ mode: 'single' })
+  assert.equal(h.filter.getState().mode, 'single')
+  h.filter.openPanel()
+  assert.equal(h.filter.getState().open, true)
+  h.filter.select('w1')
+  assert.deepEqual(h.visibleIds(), ['s1', 's2'])
+  assert.equal(h.filter.getState().open, false)
+  h.filter.openPanel()
+  assert.equal(h.filter.getState().open, true)
+  assert.deepEqual(Array.from(h.filter.getState().selected), ['w1'])
+  h.filter.select('w2')
+  assert.equal(h.filter.getState().open, false)
+  assert.deepEqual(h.visibleIds(), ['s3'])
+  h.filter.setMode('multi')
+  h.filter.openPanel()
+  h.filter.toggle('w1')
+  assert.equal(h.filter.getState().open, true)
+  assert.deepEqual(Array.from(h.filter.getState().selected), ['w2', 'w1'])
+  h.filter.clear()
+  assert.equal(h.filter.getState().selected.length, 0)
+  assert.deepEqual(h.visibleIds(), ['s1', 's2', 's3', 's4', 'sX'])
 })
 
 test('effect cleanup 恢复被隐藏的行', () => {

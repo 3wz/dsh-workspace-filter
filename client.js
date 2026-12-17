@@ -8,8 +8,6 @@ window.__ModuleLoader__.load({
 
     /** 选中工作区集合的本地存储键（JSON 字符串数组）。 */
     const SELECTION_STORAGE_KEY = 'dsh-workspace-filter.selection.v1'
-    /** 内置侧边栏视图设置的存储前缀（可能带账户后缀）。 */
-    const VIEW_STORE_PREFIX = 'dsh.workspace.view.v5'
 
     /**
      * 解析持久化的工作区 id 数组；非法输入一律当作空选择（显示全部）。
@@ -54,23 +52,21 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 决定一条会话行是否可见。
-     * 仅在「有筛选」且「当前为单列表」时隐藏不属于所选工作区的会话（含未归属任何工作区的会话）。
+     * 决定一条会话行是否可见：有筛选时只保留属于所选工作区的会话（未归属会话同时隐藏）。
+     * 单列表、按工作区、按工作区树三种分组共用同一规则。
      */
-    function decideRowVisibility({ filtering, flat, selectedSet, ownerMap, sessionId }) {
-      if (!filtering || !flat) return true
+    function decideRowVisibility({ filtering, selectedSet, ownerMap, sessionId }) {
+      if (!filtering) return true
       return selectedSet.has(ownerMap.get(sessionId))
     }
 
     /**
-     * 判定当前是否单列表分组：优先读视图存储里的 groupBy，读不到时退回 DOM 判断
-     * （存在 workspace 行即不是单列表）。
+     * 决定一个工作区分组行（data-row-key="workspace:<groupKey>"）是否可见：
+     * 有筛选时只显示所选工作区的分组，未分组等其他分组隐藏。
      */
-    function isFlatModeFromView(viewGroupBy, hasWorkspaceRows) {
-      if (viewGroupBy === 'flat' || viewGroupBy === 'workspace' || viewGroupBy === 'workspace-tree') {
-        return viewGroupBy === 'flat'
-      }
-      return !hasWorkspaceRows
+    function decideGroupVisibility({ filtering, selectedSet, groupKey }) {
+      if (!filtering) return true
+      return selectedSet.has(groupKey)
     }
 
     /**
@@ -95,6 +91,13 @@ window.__ModuleLoader__.load({
       return title || fallback
     }
 
+    /** 选择模式：多选（默认）或单选。 */
+    const MODE_STORAGE_KEY = 'dsh-workspace-filter.mode.v1'
+
+    function parseMode(raw) {
+      return raw === 'single' ? 'single' : 'multi'
+    }
+
     const React = require('react')
     const ReactDOM = require('react-dom')
     const ReactDOMClient = require('react-dom/client')
@@ -110,18 +113,20 @@ window.__ModuleLoader__.load({
         'panel.title': '按工作区筛选',
         'panel.all': '全部会话',
         'panel.allHint': '不选工作区，显示全部',
-        'panel.hint': '勾选工作区后，单列表只显示这些工作区的会话。',
+        'mode.label': '选择模式',
+        'mode.group': '工作区选择模式',
+        'mode.single': '单选',
+        'mode.multi': '多选',
         'panel.clear': '清除筛选',
-        'panel.selectedCount': '已选 {n} 个工作区 · 单列表只显示它们的会话',
+        'panel.selectedCount': '已选 {n} 个工作区 · 只显示它们的会话',
         'panel.selectedNone': '未筛选 · 显示全部会话',
-        'panel.notFlat': '当前不是「单列表」分组；筛选只在单列表下生效。',
         'panel.loading': '正在加载工作区…',
         'panel.empty': '还没有工作区',
         'panel.dragHint': '拖动右侧把手调整顺序，会同步到「按工作区」分组。也可聚焦把手后按 ↑ ↓。',
         'panel.dragHandle': '调整工作区顺序',
         'panel.reorderFailed': '调整顺序失败：{msg}',
         'panel.sessions': '{n} 个会话',
-        'empty.text': '所选工作区在单列表里没有会话',
+        'empty.text': '所选工作区在列表里没有会话',
         'empty.clear': '清除筛选',
         'defaultWorkspace': '默认工作区',
       },
@@ -131,18 +136,20 @@ window.__ModuleLoader__.load({
         'panel.title': 'Filter by workspace',
         'panel.all': 'All sessions',
         'panel.allHint': 'No workspace selected',
-        'panel.hint': 'Pick workspaces to show only their sessions in the single list.',
+        'mode.label': 'Selection mode',
+        'mode.group': 'Workspace selection mode',
+        'mode.single': 'Single',
+        'mode.multi': 'Multiple',
         'panel.clear': 'Clear filter',
-        'panel.selectedCount': '{n} workspace(s) selected · single list shows only their sessions',
+        'panel.selectedCount': '{n} workspace(s) selected · showing only their sessions',
         'panel.selectedNone': 'No filter · showing all sessions',
-        'panel.notFlat': 'The current grouping is not "Single list"; filtering applies to the single list only.',
         'panel.loading': 'Loading workspaces…',
         'panel.empty': 'No workspaces yet',
         'panel.dragHint': 'Drag the handle to reorder; the workspace grouping follows. Or focus a handle and press the arrow keys.',
         'panel.dragHandle': 'Reorder workspace',
         'panel.reorderFailed': 'Reorder failed: {msg}',
         'panel.sessions': '{n} sessions',
-        'empty.text': 'No sessions from the selected workspaces in the single list',
+        'empty.text': 'No sessions from the selected workspaces in this list',
         'empty.clear': 'Clear filter',
         'defaultWorkspace': 'Default workspace',
       },
@@ -163,8 +170,13 @@ window.__ModuleLoader__.load({
       '.dsh-wsf-clear { flex: none; border: 0; background: transparent; color: var(--dsw-alias-link); cursor: pointer; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; }',
       '.dsh-wsf-clear:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }',
       '.dsh-wsf-clear:disabled { opacity: 0.4; cursor: default; }',
-      '.dsh-wsf-sub { padding: 0 8px 4px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }',
-      '.dsh-wsf-note { margin: 0 6px 2px; padding: 6px 8px; border-radius: 8px; background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-secondary); font-size: 12px; }',
+      '.dsh-wsf-modebar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 6px; }',
+      '.dsh-wsf-modelabel { font-size: 12px; color: var(--dsw-alias-label-tertiary); }',
+      '.dsh-wsf-modes { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--dsw-alias-bg-layer-3); }',
+      '.dsh-wsf-mode { border: 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 18px; padding: 2px 10px; border-radius: 6px; cursor: pointer; }',
+      '.dsh-wsf-mode:hover { color: var(--dsw-alias-label-primary); }',
+      '.dsh-wsf-mode[aria-pressed="true"] { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-weight: 600; }',
+      '.dsh-wsf-mode:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }',
       '.dsh-wsf-list { display: flex; flex-direction: column; overflow-y: auto; max-height: min(50vh, 380px); padding: 0; margin: 0; }',
       '.dsh-wsf-item { display: flex; align-items: center; gap: 4px; flex: none; min-height: 34px; padding: 0 2px 0 6px; border-radius: 8px; }',
       '.dsh-wsf-item:hover { background: var(--dsw-alias-interactive-bg-hover); }',
@@ -222,48 +234,23 @@ window.__ModuleLoader__.load({
     let renderEnterLogged = false
     let renderOkLogged = false
 
-    /** 读内置视图存储里的 groupBy；读不到返回 null。 */
-    function readViewGroupBy() {
-      try {
-        const store = window.localStorage
-        let key = null
-        if (store.getItem(VIEW_STORE_PREFIX) !== null) key = VIEW_STORE_PREFIX
-        else {
-          for (let i = 0; i < store.length; i += 1) {
-            const candidate = store.key(i)
-            if (candidate && candidate.startsWith(VIEW_STORE_PREFIX)) { key = candidate; break }
-          }
-        }
-        if (key === null) return null
-        const parsed = JSON.parse(store.getItem(key) || 'null')
-        return parsed && typeof parsed.groupBy === 'string' ? parsed.groupBy : null
-      } catch {
-        return null
-      }
-    }
-
     /** 把一组带箭头函数方法的控制器对象暴露给 React 组件。 */
     function createController(ctx, t) {
       const workspaces = ctx.get('workspaces')
       const source = workspaces.list
       const listeners = new Set()
       let selected = new Set(parseSelection(safeGet(SELECTION_STORAGE_KEY)))
+      let mode = parseMode(safeGet(MODE_STORAGE_KEY))
       let open = false
       let busy = false
       let error = null
       let scheduled = false
       let ensure = null
       let rafId = null
-      let flat = detectFlat()
       let state = null
 
-      function detectFlat() {
-        const hasWorkspaceRows = document.querySelector(SLOT_ROOT + ' [data-row-key^="workspace:"]') !== null
-        return isFlatModeFromView(readViewGroupBy(), hasWorkspaceRows)
-      }
-
       function publish() {
-        state = { open, selected: [...selected], busy, error, flat }
+        state = { open, selected: [...selected], mode, busy, error }
         for (const listener of listeners) {
           try { listener() } catch (err) { console.error('[dsh-workspace-filter] listener failed:', err) }
         }
@@ -273,8 +260,6 @@ window.__ModuleLoader__.load({
         const snapshot = source.getSnapshot()
         const ready = snapshot?.phase === 'ready'
         const items = Array.isArray(snapshot?.items) ? snapshot.items : []
-        const flatNow = detectFlat()
-        if (flatNow !== flat) { flat = flatNow; publish() }
         const filtering = ready && selected.size > 0
         const ownerMap = buildOwnerMap(items)
         const root = document.querySelector(SLOT_ROOT) || document
@@ -286,13 +271,22 @@ window.__ModuleLoader__.load({
           if (!key.startsWith('session:')) continue
           total += 1
           const sessionId = key.slice('session:'.length)
-          const show = decideRowVisibility({ filtering, flat: flatNow, selectedSet: selected, ownerMap, sessionId })
+          const show = decideRowVisibility({ filtering, selectedSet: selected, ownerMap, sessionId })
           const hiddenNow = row.getAttribute(HIDDEN_ATTR) === 'true'
           if (!show && !hiddenNow) row.setAttribute(HIDDEN_ATTR, 'true')
           else if (show && hiddenNow) row.removeAttribute(HIDDEN_ATTR)
           if (show) visible += 1
         }
-        syncEmptyHint(filtering && flatNow && total > 0 && visible === 0)
+        // 工作区分组行（按工作区 / 按工作区树）：有筛选时只保留所选工作区的分组；未分组等其他分组一并隐藏。
+        for (const groupRow of root.querySelectorAll('[data-row-key^="workspace:"]')) {
+          const key = groupRow.getAttribute('data-row-key') || ''
+          if (!key.startsWith('workspace:')) continue
+          const show = decideGroupVisibility({ filtering, selectedSet: selected, groupKey: key.slice('workspace:'.length) })
+          const hiddenNow = groupRow.getAttribute(HIDDEN_ATTR) === 'true'
+          if (!show && !hiddenNow) groupRow.setAttribute(HIDDEN_ATTR, 'true')
+          else if (show && hiddenNow) groupRow.removeAttribute(HIDDEN_ATTR)
+        }
+        syncEmptyHint(filtering && total > 0 && visible === 0)
       }
 
       function syncEmptyHint(show) {
@@ -387,6 +381,22 @@ window.__ModuleLoader__.load({
           else next.add(workspaceId)
           commitSelection(next)
         },
+        /** 单选模式：只保留被点选的工作区，选好后自动收起面板。 */
+        select(workspaceId) { commitSelection(new Set([workspaceId])); if (open) { open = false; publish() } },
+        /** 切换单选 / 多选；多选切到单选时保留已选中的第一个工作区。 */
+        setMode(next) {
+          const resolved = parseMode(next)
+          if (resolved === mode) return
+          mode = resolved
+          safeSet(MODE_STORAGE_KEY, resolved)
+          if (resolved === 'single' && selected.size > 1) {
+            selected = new Set([[...selected][0]])
+            safeSet(SELECTION_STORAGE_KEY, serializeSelection([...selected]))
+          }
+          error = null
+          applyFilter()
+          publish()
+        },
         clear() { commitSelection(new Set()) },
         openPanel() { if (!open) { open = true; publish() } },
         closePanel() { if (open) { open = false; publish() } },
@@ -436,6 +446,7 @@ window.__ModuleLoader__.load({
       const items = Array.isArray(wsSnapshot?.items) ? wsSnapshot.items : []
       const phase = wsSnapshot?.phase
       const selectedCount = state.selected.length
+      const single = state.mode === 'single'
       const selectedSet = new Set(state.selected)
       const order = items.map((workspace) => workspace.workspaceId)
 
@@ -570,8 +581,11 @@ window.__ModuleLoader__.load({
             disabled: selectedCount === 0,
             onClick: () => filter.clear(),
           }, t('panel.clear'))),
-        h('div', { className: 'dsh-wsf-sub' }, t('panel.hint')),
-        !state.flat && h('div', { className: 'dsh-wsf-note' }, t('panel.notFlat')),
+        h('div', { className: 'dsh-wsf-modebar' },
+          h('span', { className: 'dsh-wsf-modelabel' }, t('mode.label')),
+          h('div', { className: 'dsh-wsf-modes', role: 'group', 'aria-label': t('mode.group') },
+            h('button', { type: 'button', className: 'dsh-wsf-mode', 'data-mode': 'single', 'aria-pressed': single ? 'true' : 'false', onClick: () => filter.setMode('single') }, t('mode.single')),
+            h('button', { type: 'button', className: 'dsh-wsf-mode', 'data-mode': 'multi', 'aria-pressed': single ? 'false' : 'true', onClick: () => filter.setMode('multi') }, t('mode.multi')))),
         h('div', { className: 'dsh-wsf-list', role: 'group', 'aria-label': t('panel.title') },
           h('div', { className: 'dsh-wsf-item' },
             h('label', null,
@@ -608,7 +622,7 @@ window.__ModuleLoader__.load({
                   type: 'checkbox',
                   className: 'dsh-wsf-check',
                   checked: isSelected,
-                  onChange: () => filter.toggle(id),
+                  onChange: () => (single ? filter.select(id) : filter.toggle(id)),
                 }),
                 h('span', { className: 'dsh-wsf-name', title: label }, label),
                 h('span', { className: 'dsh-wsf-count', title: fmt(t('panel.sessions'), { n: count }) }, String(count))),

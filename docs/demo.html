@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-workspace-filter 效果示意（示例数据）</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #17181b; }
+  body { font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  #stage { width: 700px; height: 470px; display: flex; background: #17181b; color: #e6e7ea; overflow: hidden; }
+  .sidebar { width: 372px; padding: 10px 8px; display: flex; flex-direction: column; border-right: 1px solid rgba(255,255,255,.05); background: #1b1c20; }
+  .header { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 2px 0 8px; }
+  .title { font-size: 15px; font-weight: 600; color: #e2e4e8; letter-spacing: .5px; }
+  .actions { display: flex; align-items: center; gap: 4px; color: #9ba0a8; }
+  .icon { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 6px; position: relative; }
+  .icon.active { color: #8fb7ff; }
+  .dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: #6aa5ff; }
+  .session-list { margin-top: 6px; display: flex; flex-direction: column; gap: 1px; }
+  .session { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; color: #d5d8dd; font-size: 13px; }
+  .session .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .session .time { color: #757a84; font-size: 11px; flex: none; }
+  .session.first { background: #2a2c32; }
+  .group-head { display: flex; align-items: center; gap: 7px; padding: 10px 8px 6px; color: #d3d6db; font-weight: 600; font-size: 13px; }
+  .group-head .count { margin-left: auto; color: #7f838c; font-weight: 400; font-size: 11px; }
+  .group-session { padding-left: 26px; }
+  .panel-col { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding-top: 26px; background: #17181b; }
+  .panel { width: 300px; border-radius: 12px; background: #24252a; box-shadow: 0 12px 40px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.07); padding: 10px 6px 8px; font-size: 13px; line-height: 1.4; color: #e6e7ea; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 6px 0 8px; }
+  .panel-title { font-size: 13px; font-weight: 600; }
+  .clear { color: #7fb0ff; font-size: 12px; }
+  .modebar { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 6px; }
+  .mode-label { font-size: 12px; color: #7f838c; }
+  .modes { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: #303238; }
+  .mode { font-size: 12px; line-height: 18px; padding: 2px 10px; border-radius: 6px; color: #a6a9b0; }
+  .mode.on { background: #24252a; color: #f1f2f4; font-weight: 600; }
+  .sep { height: 1px; margin: 4px 6px; background: rgba(255,255,255,.08); }
+  .row { display: flex; align-items: center; gap: 8px; padding: 6px 2px 6px 8px; border-radius: 8px; }
+  .cb { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #6b6f78; flex: none; display: flex; align-items: center; justify-content: center; }
+  .cb.on { background: #4c8dff; border-color: #4c8dff; }
+  .cb.on::after { content: ""; width: 8px; height: 4px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg) translate(1px, -1px); }
+  .row .label { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #e3e4e8; }
+  .row .count { color: #7f838c; font-size: 11px; }
+  .handle { width: 24px; height: 28px; display: flex; align-items: center; justify-content: center; color: #7f838c; flex: none; }
+  .foot { padding: 2px 8px 0; color: #7f838c; font-size: 11px; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <aside class="sidebar">
+    <div class="header">
+      <span class="title" id="header-title">会话</span>
+      <div class="actions">
+        <span class="icon"><svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.2" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2L13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+        <span class="icon"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2.5 5h5M10.5 5h3M2.5 11h3M8.5 11h5"/><circle cx="9" cy="5" r="1.5"/><circle cx="7" cy="11" r="1.5"/></svg></span>
+        <span class="icon"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5a1 1 0 0 1 1-1h3l1.3 1.5h4.7a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V4.5Z"/><path d="M11.6 8.2v3M10.1 9.7h3"/></svg></span>
+        <span class="icon active" title="按工作区筛选会话"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2.5 3.5h11l-4.3 5.1v3.9l-2.4 1V8.6L2.5 3.5Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg><em class="dot"></em></span>
+      </div>
+    </div>
+    <div class="session-list" id="session-list"></div>
+  </aside>
+  <div class="panel-col">
+    <div class="panel">
+      <div class="panel-head"><span class="panel-title">按工作区筛选</span><span class="clear">清除筛选</span></div>
+      <div class="modebar"><span class="mode-label">选择模式</span><span class="modes"><span class="mode" data-mode="single">单选</span><span class="mode" data-mode="multi">多选</span></span></div>
+      <div id="panel-rows"></div>
+      <div class="foot" id="panel-foot"></div>
+      <div class="foot">拖动右侧把手调整顺序，会同步到「按工作区」分组。也可聚焦把手后按 ↑ ↓。</div>
+    </div>
+  </div>
+</div>
+<script>
+  var params = new URLSearchParams(location.search)
+  var scene = params.get("scene") || "multi"
+  var workspaces = [
+    { id: "alpha", name: "项目 Alpha", count: 12 },
+    { id: "beta", name: "项目 Beta", count: 6 },
+    { id: "gamma", name: "项目 Gamma", count: 3 },
+    { id: "notes", name: "个人笔记", count: 4 }
+  ]
+  var sessions = {
+    multi: [ ["首页改版评审记录", "7 分钟前"], ["周会纪要 12-08", "30 分钟前"], ["设计稿走查反馈", "今天 10:20"], ["接口联调清单", "2 小时前"], ["发布前回归清单", "昨天"], ["测试环境部署记录", "12-16"] ],
+    single: [ ["需求澄清会议纪要", "15 分钟前"], ["数据迁移核对", "4 小时前"], ["灰度发布计划", "昨天"], ["问题复盘与跟进", "12-14"] ],
+    group: [ ["首页改版评审记录", "7 分钟前"], ["接口联调清单", "2 小时前"], ["发布前回归清单", "昨天"], ["素材整理进度", "12-15"] ]
+  }
+  var config = {
+    multi: { title: "会话", mode: "multi", selected: ["alpha", "gamma"] },
+    single: { title: "会话", mode: "single", selected: ["beta"] },
+    group: { title: "工作区", mode: "single", selected: ["alpha"] }
+  }[scene] || { title: "会话", mode: "multi", selected: ["alpha", "gamma"] }
+
+  document.getElementById("header-title").textContent = config.title
+  var list = document.getElementById("session-list")
+  var html = ""
+  if (scene === "group") {
+    html += '<div class="group-head"><svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M3 4.5l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M2.5 4.5a1 1 0 0 1 1-1h3l1.3 1.5h4.7a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V4.5Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span>项目 Alpha</span><span class="count">12</span></div>'
+  }
+  sessions[scene].forEach(function (s, i) {
+    html += '<div class="session' + (i === 0 && scene !== "group" ? " first" : "") + (scene === "group" ? " group-session" : "") + '"><span class="name">' + s[0] + '</span><span class="time">' + s[1] + '</span></div>'
+  })
+  list.innerHTML = html
+
+  var modeEls = document.querySelectorAll(".mode")
+  for (var i = 0; i < modeEls.length; i++) modeEls[i].classList.toggle("on", modeEls[i].getAttribute("data-mode") === config.mode)
+
+  var grip = '<svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor"><circle cx="4" cy="3" r="1.15"/><circle cx="8" cy="3" r="1.15"/><circle cx="4" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="4" cy="13" r="1.15"/><circle cx="8" cy="13" r="1.15"/></svg>'
+  var rows = document.getElementById("panel-rows")
+  var rowsHtml = '<div class="row"><span class="cb' + (config.selected.length === 0 ? " on" : "") + '"></span><span class="label">全部会话</span><span class="count">不选工作区，显示全部</span></div><div class="sep"></div>'
+  workspaces.forEach(function (w) {
+    var on = config.selected.indexOf(w.id) !== -1
+    rowsHtml += '<div class="row"><span class="cb' + (on ? " on" : "") + '"></span><span class="label">' + w.name + '</span><span class="count">' + w.count + '</span><span class="handle">' + grip + '</span></div>'
+  })
+  rows.innerHTML = rowsHtml
+  document.getElementById("panel-foot").textContent = "已选 " + config.selected.length + " 个工作区 · 只显示它们的会话"
+  if (scene === "group") {
+    // 分组场景演示「单选点选后弹窗已收起」的状态。
+    document.querySelector(".panel-col").style.display = "none"
+    document.getElementById("stage").style.width = "372px"
+    document.querySelector(".sidebar").style.borderRight = "0"
+  }
+</script>
+</body>
+</html>

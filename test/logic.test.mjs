@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  buildOwnerMap, computeInsertBefore, decideRowVisibility, isFlatModeFromView,
-  parseSelection, pruneSelection, serializeSelection, workspaceLabel,
+  buildOwnerMap, computeInsertBefore, decideGroupVisibility, decideRowVisibility,
+  parseMode, parseSelection, pruneSelection, serializeSelection, workspaceLabel,
 } from '../src/logic.js'
 
 const items = [
@@ -31,30 +31,29 @@ test('buildOwnerMap 把每个会话映射到所属工作区', () => {
   assert.equal(map.has('unknown'), false)
 })
 
-test('decideRowVisibility：未筛选或非单列表时全部可见', () => {
+test('decideRowVisibility：未筛选时全部可见', () => {
   const ownerMap = buildOwnerMap(items)
   const selectedSet = new Set(['w2'])
-  assert.equal(decideRowVisibility({ filtering: false, flat: true, selectedSet, ownerMap, sessionId: 's1' }), true)
-  assert.equal(decideRowVisibility({ filtering: true, flat: false, selectedSet, ownerMap, sessionId: 's1' }), true)
+  assert.equal(decideRowVisibility({ filtering: false, selectedSet, ownerMap, sessionId: 's1' }), true)
 })
 
-test('decideRowVisibility：单列表筛选按所选工作区并集显示，未归属会话隐藏', () => {
+test('decideRowVisibility：筛选按所选工作区并集显示，未归属会话隐藏（所有分组模式共用）', () => {
   const ownerMap = buildOwnerMap(items)
   const single = new Set(['w2'])
-  assert.equal(decideRowVisibility({ filtering: true, flat: true, selectedSet: single, ownerMap, sessionId: 's1' }), false)
-  assert.equal(decideRowVisibility({ filtering: true, flat: true, selectedSet: single, ownerMap, sessionId: 's3' }), true)
-  assert.equal(decideRowVisibility({ filtering: true, flat: true, selectedSet: single, ownerMap, sessionId: 'ungrouped' }), false)
+  assert.equal(decideRowVisibility({ filtering: true, selectedSet: single, ownerMap, sessionId: 's1' }), false)
+  assert.equal(decideRowVisibility({ filtering: true, selectedSet: single, ownerMap, sessionId: 's3' }), true)
+  assert.equal(decideRowVisibility({ filtering: true, selectedSet: single, ownerMap, sessionId: 'ungrouped' }), false)
   const multi = new Set(['w1', 'w2'])
-  assert.equal(decideRowVisibility({ filtering: true, flat: true, selectedSet: multi, ownerMap, sessionId: 's1' }), true)
-  assert.equal(decideRowVisibility({ filtering: true, flat: true, selectedSet: multi, ownerMap, sessionId: 's3' }), true)
+  assert.equal(decideRowVisibility({ filtering: true, selectedSet: multi, ownerMap, sessionId: 's1' }), true)
+  assert.equal(decideRowVisibility({ filtering: true, selectedSet: multi, ownerMap, sessionId: 's3' }), true)
 })
 
-test('isFlatModeFromView：优先视图存储，缺失时看 DOM 是否有工作区行', () => {
-  assert.equal(isFlatModeFromView('flat', true), true)
-  assert.equal(isFlatModeFromView('workspace', false), false)
-  assert.equal(isFlatModeFromView('workspace-tree', false), false)
-  assert.equal(isFlatModeFromView(null, false), true)
-  assert.equal(isFlatModeFromView(undefined, true), false)
+test('decideGroupVisibility：有筛选时只显示所选工作区的分组，未分组组隐藏', () => {
+  const selectedSet = new Set(['w2'])
+  assert.equal(decideGroupVisibility({ filtering: false, selectedSet, groupKey: 'w1' }), true)
+  assert.equal(decideGroupVisibility({ filtering: true, selectedSet, groupKey: 'w2' }), true)
+  assert.equal(decideGroupVisibility({ filtering: true, selectedSet, groupKey: 'w1' }), false)
+  assert.equal(decideGroupVisibility({ filtering: true, selectedSet, groupKey: 'ungrouped' }), false)
 })
 
 test('computeInsertBefore：拖到上方/下方/末尾/无变化/非法目标', () => {
@@ -96,6 +95,14 @@ test('computeInsertBefore：结果应用到 insertBefore 后与拖拽预期一�
   assert.deepEqual(apply(base, 'B', 'D', 'after'), ['A', 'C', 'D', 'B'])
   assert.deepEqual(apply(base, 'C', 'A', 'before'), ['C', 'A', 'B', 'D'])
   assert.deepEqual(apply(base, 'A', 'A', 'after'), base)
+})
+
+test('parseMode：只有 single 是单选，其余一律回退多选', () => {
+  assert.equal(parseMode('single'), 'single')
+  assert.equal(parseMode('multi'), 'multi')
+  assert.equal(parseMode(null), 'multi')
+  assert.equal(parseMode(undefined), 'multi')
+  assert.equal(parseMode('bogus'), 'multi')
 })
 
 test('workspaceLabel：空标题回退默认名', () => {

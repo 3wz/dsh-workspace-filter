@@ -5,8 +5,6 @@
 
 /** 选中工作区集合的本地存储键（JSON 字符串数组）。 */
 export const SELECTION_STORAGE_KEY = 'dsh-workspace-filter.selection.v1'
-/** 内置侧边栏视图设置的存储前缀（可能带账户后缀）。 */
-export const VIEW_STORE_PREFIX = 'dsh.workspace.view.v5'
 
 /**
  * 解析持久化的工作区 id 数组；非法输入一律当作空选择（显示全部）。
@@ -51,23 +49,21 @@ export function buildOwnerMap(items) {
 }
 
 /**
- * 决定一条会话行是否可见。
- * 仅在「有筛选」且「当前为单列表」时隐藏不属于所选工作区的会话（含未归属任何工作区的会话）。
+ * 决定一条会话行是否可见：有筛选时只保留属于所选工作区的会话（未归属会话同时隐藏）。
+ * 单列表、按工作区、按工作区树三种分组共用同一规则。
  */
-export function decideRowVisibility({ filtering, flat, selectedSet, ownerMap, sessionId }) {
-  if (!filtering || !flat) return true
+export function decideRowVisibility({ filtering, selectedSet, ownerMap, sessionId }) {
+  if (!filtering) return true
   return selectedSet.has(ownerMap.get(sessionId))
 }
 
 /**
- * 判定当前是否单列表分组：优先读视图存储里的 groupBy，读不到时退回 DOM 判断
- * （存在 workspace 行即不是单列表）。
+ * 决定一个工作区分组行（data-row-key="workspace:<groupKey>"）是否可见：
+ * 有筛选时只显示所选工作区的分组，未分组等其他分组隐藏。
  */
-export function isFlatModeFromView(viewGroupBy, hasWorkspaceRows) {
-  if (viewGroupBy === 'flat' || viewGroupBy === 'workspace' || viewGroupBy === 'workspace-tree') {
-    return viewGroupBy === 'flat'
-  }
-  return !hasWorkspaceRows
+export function decideGroupVisibility({ filtering, selectedSet, groupKey }) {
+  if (!filtering) return true
+  return selectedSet.has(groupKey)
 }
 
 /**
@@ -90,4 +86,11 @@ export function computeInsertBefore(order, draggedId, targetId, place) {
 export function workspaceLabel(workspace, fallback) {
   const title = typeof workspace?.title === 'string' ? workspace.title.trim() : ''
   return title || fallback
+}
+
+/** 选择模式：多选（默认）或单选。 */
+export const MODE_STORAGE_KEY = 'dsh-workspace-filter.mode.v1'
+
+export function parseMode(raw) {
+  return raw === 'single' ? 'single' : 'multi'
 }
