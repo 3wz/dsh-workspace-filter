@@ -49,6 +49,12 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   const uiWorkspace = {
     startSession(workspaceId, options) { sessionStarts.push([workspaceId, options]) },
   }
+  const statusListeners = new Set()
+  let statusSnapshot = new Map()
+  const sessionStatus = {
+    getSnapshot: () => statusSnapshot,
+    subscribe(listener) { statusListeners.add(listener); return () => { statusListeners.delete(listener) } },
+  }
   const workspaces = {
     list: {
       getSnapshot: () => snapshot,
@@ -150,6 +156,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     get(name) {
       if (name === 'workspaces') return workspaces
       if (name === 'uiWorkspace') return uiWorkspace
+      if (name === 'uiSession.sessionStatus') return sessionStatus
       return undefined
     },
   }
@@ -157,6 +164,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   if (attachController) cleanups.push(filter.attach())
   return {
     filter, storage, rows, wsRows, overflowRows, styles, area, hints, titleEl, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces, uiWorkspace, sessionStarts,
+    sessionStatus, setStatuses(next) { statusSnapshot = next; for (const listener of [...statusListeners]) listener() },
     currentSnapshot: () => snapshot,
     setSnapshot(next) { snapshot = next; for (const fn of snapshotListeners) fn() },
     setGroupBy(mode) { storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy: mode })) },
@@ -457,4 +465,27 @@ test('点「全部会话」：清空筛选并自动收起面板（单选/多选�
   h.filter.clear()
   assert.equal(h.filter.getState().open, true, '右上角「清除筛选」保持面板打开')
   assert.equal(h.filter.getState().selected.length, 0)
+})
+
+test('控制器订阅宿主会话状态表：快照更新会通知订阅者，取消后停止；服务缺失时返回稳定空表', () => {
+  const h = createHarness()
+  assert.equal(h.filter.getStatusesSnapshot().size, 0)
+  let calls = 0
+  const off = h.filter.subscribeStatuses(() => { calls += 1 })
+  h.setStatuses(new Map([['s1', { running: true, completionUnread: false, completionFailed: false }]]))
+  assert.equal(calls, 1)
+  assert.equal(h.filter.getStatusesSnapshot().get('s1').running, true)
+  off()
+  h.setStatuses(new Map())
+  assert.equal(calls, 1)
+  assert.equal(h.filter.getStatusesSnapshot().size, 0)
+  const plainCtx = { get: (name) => (name === 'workspaces' ? h.workspaces : undefined) }
+  const offline = h.plugin.__testables.createController(plainCtx, (key) => key)
+  assert.equal(offline.getStatusesSnapshot().size, 0)
+  assert.equal(offline.getStatusesSnapshot(), offline.getStatusesSnapshot(), '空表引用保持稳定')
+  let fired = false
+  const noop = offline.subscribeStatuses(() => { fired = true })
+  assert.equal(typeof noop, 'function')
+  noop()
+  assert.equal(fired, false)
 })

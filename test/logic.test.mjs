@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   buildOwnerMap, computeInsertBefore, decideGroupVisibility, decideRowVisibility,
   filterWorkspaces, parseMode, parseSelection, pruneSelection, resolveSectionTitle, serializeSelection, workspaceLabel,
+  workspaceActivity,
 } from '../src/logic.js'
 
 const items = [
@@ -139,4 +140,23 @@ test('filterWorkspaces：按标题/默认名/路径匹配，忽略大小写与�
   assert.deepEqual(filterWorkspaces(list, 'work 羊1', '默认工作区').map((w) => w.workspaceId), ['w3'])
   assert.deepEqual(filterWorkspaces(list, 'no-such-workspace', '默认工作区'), [])
   assert.deepEqual(filterWorkspaces(list, '.*', '默认工作区'), [])
+})
+
+test('workspaceActivity：汇总运行中、未读完成、未读失败，忽略归档会话与非成员', () => {
+  const workspace = { workspaceId: 'w1', sessionIds: ['s1', 's2', 's3', 's4'] }
+  const none = { running: false, completed: false, failed: false }
+  assert.deepEqual(workspaceActivity(workspace, new Map()), none)
+  assert.deepEqual(workspaceActivity(workspace, undefined), none)
+  assert.deepEqual(workspaceActivity({ workspaceId: 'w0', sessionIds: [] }, new Map(), new Set()), none)
+  const statuses = new Map([
+    ['s1', { running: true, completionUnread: false, completionFailed: false }],
+    ['s2', { running: false, completionUnread: true, completionFailed: false }],
+    ['s3', { running: false, completionUnread: true, completionFailed: true }],
+    ['s4', { running: false, completionUnread: false, completionFailed: false }],
+  ])
+  assert.deepEqual(workspaceActivity(workspace, statuses), { running: true, completed: true, failed: true })
+  assert.deepEqual(workspaceActivity(workspace, statuses, new Set(['s1'])), { running: false, completed: true, failed: true })
+  assert.deepEqual(workspaceActivity({ workspaceId: 'w2', sessionIds: ['s4'] }, statuses), none, '已读完成不显示')
+  assert.deepEqual(workspaceActivity({ workspaceId: 'w3', sessionIds: ['other'] }, statuses), none, '只统计工作区成员')
+  assert.deepEqual(workspaceActivity(workspace, new Map([['s2', { running: true }]]), new Set()), { running: true, completed: false, failed: false })
 })

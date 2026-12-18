@@ -105,6 +105,27 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /**
+     * 汇总工作区内的会话状态（数据源为宿主 uiSession.sessionStatus 快照）：
+     * 是否有会话正在运行、有未读完成 / 未读失败。已归档会话不参与，与宿主会话行一致。
+     */
+    function workspaceActivity(workspace, statuses, archivedIds) {
+      let running = false
+      let completed = false
+      let failed = false
+      for (const sessionId of workspace?.sessionIds || []) {
+        if (archivedIds && typeof archivedIds.has === 'function' && archivedIds.has(sessionId)) continue
+        const status = statuses && typeof statuses.get === 'function' ? statuses.get(sessionId) : undefined
+        if (!status) continue
+        if (status.running === true) running = true
+        if (status.completionUnread === true) {
+          if (status.completionFailed === true) failed = true
+          else completed = true
+        }
+      }
+      return { running, completed, failed }
+    }
+
     /** 选择模式：多选（默认）或单选。 */
     const MODE_STORAGE_KEY = 'dsh-workspace-filter.mode.v1'
 
@@ -152,6 +173,9 @@ window.__ModuleLoader__.load({
         'panel.dragHandle': '调整工作区顺序',
         'panel.reorderFailed': '调整顺序失败：{msg}',
         'panel.sessions': '{n} 个会话',
+        'status.running': '进行中',
+        'status.completed': '已完成',
+        'status.failed': '运行出错',
         'empty.text': '所选工作区在列表里没有会话',
         'empty.clear': '清除筛选',
         'defaultWorkspace': '默认工作区',
@@ -177,6 +201,9 @@ window.__ModuleLoader__.load({
         'panel.dragHandle': 'Reorder workspace',
         'panel.reorderFailed': 'Reorder failed: {msg}',
         'panel.sessions': '{n} sessions',
+        'status.running': 'Running',
+        'status.completed': 'Completed',
+        'status.failed': 'Run failed',
         'empty.text': 'No sessions from the selected workspaces in this list',
         'empty.clear': 'Clear filter',
         'defaultWorkspace': 'Default workspace',
@@ -217,6 +244,14 @@ window.__ModuleLoader__.load({
       '.dsh-wsf-check { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--dsw-alias-state-business-primary); cursor: pointer; }',
       '.dsh-wsf-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary); font-size: 13px; }',
       '.dsh-wsf-count { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 11px; }',
+      '.dsh-wsf-state { flex: none; display: inline-flex; align-items: center; gap: 2px; }',
+      '.dsh-wsf-dot { position: relative; flex: none; display: inline-block; width: 10px; height: 10px; }',
+      '.dsh-wsf-dot::after { content: ""; position: absolute; inset: 20%; border-radius: 50%; background: currentColor; }',
+      '.dsh-wsf-dot[data-state="done"] { color: var(--dsw-alias-state-success-primary); }',
+      '.dsh-wsf-dot[data-state="error"] { color: var(--dsw-alias-state-error-primary); }',
+      '.dsh-wsf-spinner { flex: none; display: block; width: 14px; height: 14px; color: var(--dsw-alias-label-tertiary); animation: dsh-wsf-spin 1.5s linear infinite; }',
+      '@keyframes dsh-wsf-spin { to { transform: rotate(360deg); } }',
+      '@media (prefers-reduced-motion: reduce) { .dsh-wsf-spinner { animation: none; } }',
       '.dsh-wsf-handle { flex: none; width: 24px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--dsw-alias-label-tertiary); cursor: grab; }',
       '.dsh-wsf-handle:hover { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-interactive-bg-hover); }',
       '.dsh-wsf-handle:active { cursor: grabbing; }',
@@ -264,10 +299,22 @@ window.__ModuleLoader__.load({
     let renderEnterLogged = false
     let renderOkLogged = false
 
+    /** 宿主没有会话状态服务时的共享空快照，保持引用稳定以满足 useSyncExternalStore。 */
+    const EMPTY_STATUSES = new Map()
+
     /** 把一组带箭头函数方法的控制器对象暴露给 React 组件。 */
     function createController(ctx, t) {
       const workspaces = ctx.get('workspaces')
       const source = workspaces.list
+      // 可选依赖：宿主会话状态表（运行中 / 未读完成）；拿不到时不显示状态，不影响筛选等其他功能。
+      let statusStore = null
+      for (const name of ['uiSession.sessionStatus', 'uiSession']) {
+        try {
+          const service = ctx.get(name)
+          const candidate = name === 'uiSession' ? service && service.sessionStatus : service
+          if (candidate && typeof candidate.getSnapshot === 'function' && typeof candidate.subscribe === 'function') { statusStore = candidate; break }
+        } catch { /* 旧版宿主没有会话状态服务时保持无状态 */ }
+      }
       const listeners = new Set()
       let selected = new Set(parseSelection(safeGet(SELECTION_STORAGE_KEY)))
       let mode = parseMode(safeGet(MODE_STORAGE_KEY))
@@ -473,6 +520,15 @@ window.__ModuleLoader__.load({
         getNewSessionWorkspace: newSessionWorkspace,
         subscribeWorkspaces(listener) { return source.subscribe(listener) },
         getWorkspacesSnapshot() { return source.getSnapshot() },
+        /** 订阅宿主会话状态表；服务缺失时返回稳定的空表，不触发更新。 */
+        subscribeStatuses(listener) {
+          if (!statusStore) return () => {}
+          try { return statusStore.subscribe(listener) } catch { return () => {} }
+        },
+        getStatusesSnapshot() {
+          if (!statusStore) return EMPTY_STATUSES
+          try { return statusStore.getSnapshot() || EMPTY_STATUSES } catch { return EMPTY_STATUSES }
+        },
         toggle(workspaceId) {
           const next = new Set(selected)
           if (next.has(workspaceId)) next.delete(workspaceId)
@@ -562,6 +618,7 @@ window.__ModuleLoader__.load({
       if (!renderEnterLogged) { renderEnterLogged = true; diag('render:enter') }
       const state = useSyncExternalStore(filter.subscribe, filter.getState, filter.getState)
       const wsSnapshot = useSyncExternalStore(filter.subscribeWorkspaces, filter.getWorkspacesSnapshot, filter.getWorkspacesSnapshot)
+      const statusSnapshot = useSyncExternalStore(filter.subscribeStatuses, filter.getStatusesSnapshot, filter.getStatusesSnapshot)
       const buttonRef = useRef(null)
       const panelRef = useRef(null)
       const dragRef = useRef(null)
@@ -573,6 +630,7 @@ window.__ModuleLoader__.load({
       const selectedCount = state.selected.length
       const single = state.mode === 'single'
       const selectedSet = new Set(state.selected)
+      const archivedSet = new Set(Array.isArray(wsSnapshot?.archivedSessionIds) ? wsSnapshot.archivedSessionIds : [])
       const filteredItems = filterWorkspaces(items, query, t('defaultWorkspace'))
       const order = filteredItems.map((workspace) => workspace.workspaceId)
 
@@ -744,6 +802,24 @@ window.__ModuleLoader__.load({
             const label = labelOf(workspace)
             const count = Array.isArray(workspace.sessionIds) ? workspace.sessionIds.length : 0
             const isSelected = selectedSet.has(id)
+            const activity = workspaceActivity(workspace, statusSnapshot, archivedSet)
+            const stateLabels = []
+            const stateMarks = []
+            if (activity.running) {
+              stateLabels.push(t('status.running'))
+              stateMarks.push(h('svg', { key: 'running', className: 'dsh-wsf-spinner', viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
+                h('circle', { cx: 12, cy: 12, r: 9, stroke: 'currentColor', strokeOpacity: 0.25, strokeWidth: 2 }),
+                h('path', { d: 'M12 3a9 9 0 0 1 9 9', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' })))
+            }
+            if (activity.completed) {
+              stateLabels.push(t('status.completed'))
+              stateMarks.push(h('span', { key: 'done', className: 'dsh-wsf-dot', 'data-state': 'done' }))
+            }
+            if (activity.failed) {
+              stateLabels.push(t('status.failed'))
+              stateMarks.push(h('span', { key: 'error', className: 'dsh-wsf-dot', 'data-state': 'error' }))
+            }
+            const stateLabel = stateLabels.join(' · ')
             const active = drag && drag.id === id
             const drop = drag && drag.overId === id ? drag.place : undefined
             return h('div', {
@@ -764,6 +840,7 @@ window.__ModuleLoader__.load({
                   onChange: () => (single ? filter.select(id) : filter.toggle(id)),
                 }),
                 h('span', { className: 'dsh-wsf-name', title: label }, label),
+                stateLabel && h('span', { className: 'dsh-wsf-state', role: 'img', 'aria-label': stateLabel, title: stateLabel }, stateMarks),
                 h('span', { className: 'dsh-wsf-count', title: fmt(t('panel.sessions'), { n: count }) }, String(count))),
               h('span', {
                 className: 'dsh-wsf-handle',

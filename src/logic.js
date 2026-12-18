@@ -102,6 +102,27 @@ export function filterWorkspaces(items, query, fallbackLabel = '') {
   })
 }
 
+/**
+ * 汇总工作区内的会话状态（数据源为宿主 uiSession.sessionStatus 快照）：
+ * 是否有会话正在运行、有未读完成 / 未读失败。已归档会话不参与，与宿主会话行一致。
+ */
+export function workspaceActivity(workspace, statuses, archivedIds) {
+  let running = false
+  let completed = false
+  let failed = false
+  for (const sessionId of workspace?.sessionIds || []) {
+    if (archivedIds && typeof archivedIds.has === 'function' && archivedIds.has(sessionId)) continue
+    const status = statuses && typeof statuses.get === 'function' ? statuses.get(sessionId) : undefined
+    if (!status) continue
+    if (status.running === true) running = true
+    if (status.completionUnread === true) {
+      if (status.completionFailed === true) failed = true
+      else completed = true
+    }
+  }
+  return { running, completed, failed }
+}
+
 /** 选择模式：多选（默认）或单选。 */
 export const MODE_STORAGE_KEY = 'dsh-workspace-filter.mode.v1'
 

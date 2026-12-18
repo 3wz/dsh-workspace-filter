@@ -54,5 +54,7 @@ test('client.js 包含核心标记与关键逻辑（构建产物已内联 logic�
   assert.ok(code.includes('insertAdjacentElement'))
   assert.ok(code.includes('computeInsertBefore'))
   assert.ok(code.includes("data-row-key^=\"session:\""))
+  assert.ok(code.includes('workspaceActivity'))
+  assert.ok(code.includes('dsh-wsf-spinner'))
   assert.ok(!code.includes('/*__LOGIC__*/'))
 })

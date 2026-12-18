@@ -42,6 +42,13 @@
   .cb.on::after { content: ""; width: 8px; height: 4px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg) translate(1px, -1px); }
   .row .label { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #e3e4e8; }
   .row .count { color: #7f838c; font-size: 11px; }
+  .row .state { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+  .state-dot { position: relative; flex: none; width: 10px; height: 10px; }
+  .state-dot::after { content: ""; position: absolute; inset: 20%; border-radius: 50%; background: currentColor; }
+  .state-dot.done { color: #48c78e; }
+  .state-dot.error { color: #f06a6a; }
+  .state-spin { flex: none; width: 14px; height: 14px; color: #7f838c; animation: ws-spin 1.5s linear infinite; }
+  @keyframes ws-spin { to { transform: rotate(360deg); } }
   .handle { width: 24px; height: 28px; display: flex; align-items: center; justify-content: center; color: #7f838c; flex: none; }
   .foot { padding: 2px 8px 0; color: #7f838c; font-size: 11px; }
   svg { display: block; }
@@ -74,10 +81,10 @@
   var params = new URLSearchParams(location.search)
   var scene = params.get("scene") || "multi"
   var workspaces = [
-    { id: "alpha", name: "项目 Alpha", count: 12 },
-    { id: "beta", name: "项目 Beta", count: 6 },
-    { id: "gamma", name: "项目 Gamma", count: 3 },
-    { id: "notes", name: "个人笔记", count: 4 }
+    { id: "alpha", name: "项目 Alpha", count: 12, status: ["running", "done"] },
+    { id: "beta", name: "项目 Beta", count: 6, status: ["done"] },
+    { id: "gamma", name: "项目 Gamma", count: 3, status: [] },
+    { id: "notes", name: "个人笔记", count: 4, status: ["running"] }
   ]
   var sessions = {
     multi: [ ["首页改版评审记录", "7 分钟前"], ["周会纪要 12-08", "30 分钟前"], ["设计稿走查反馈", "今天 10:20"], ["接口联调清单", "2 小时前"], ["发布前回归清单", "昨天"], ["测试环境部署记录", "12-16"] ],
@@ -107,9 +114,18 @@
   var grip = '<svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor"><circle cx="4" cy="3" r="1.15"/><circle cx="8" cy="3" r="1.15"/><circle cx="4" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="4" cy="13" r="1.15"/><circle cx="8" cy="13" r="1.15"/></svg>'
   var rows = document.getElementById("panel-rows")
   var rowsHtml = '<div class="row"><span class="cb' + (config.selected.length === 0 ? " on" : "") + '"></span><span class="label">全部会话</span><span class="count">不选工作区，显示全部</span></div><div class="sep"></div>'
+  function stateMarks(status) {
+    var out = ""
+    ;(status || []).forEach(function (s) {
+      if (s === "running") out += '<svg class="state-spin" width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/><path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+      else if (s === "done") out += '<span class="state-dot done"></span>'
+      else if (s === "failed") out += '<span class="state-dot error"></span>'
+    })
+    return out ? '<span class="state" role="img" aria-label="工作区会话状态">' + out + '</span>' : ""
+  }
   workspaces.forEach(function (w) {
     var on = config.selected.indexOf(w.id) !== -1
-    rowsHtml += '<div class="row"><span class="cb' + (on ? " on" : "") + '"></span><span class="label">' + w.name + '</span><span class="count">' + w.count + '</span><span class="handle">' + grip + '</span></div>'
+    rowsHtml += '<div class="row"><span class="cb' + (on ? " on" : "") + '"></span><span class="label">' + w.name + '</span>' + stateMarks(w.status) + '<span class="count">' + w.count + '</span><span class="handle">' + grip + '</span></div>'
   })
   rows.innerHTML = rowsHtml
   document.getElementById("panel-foot").textContent = "已选 " + config.selected.length + " 个工作区 · 只显示它们的会话"
