@@ -496,6 +496,8 @@ window.__ModuleLoader__.load({
           publish()
         },
         clear() { commitSelection(new Set()) },
+        /** 点「全部会话」：清空筛选并自动收起面板。 */
+        clearAndClose() { commitSelection(new Set()); if (open) { open = false; publish() } },
         openPanel() { if (!open) { open = true; publish() } },
         closePanel() { if (open) { open = false; publish() } },
         togglePanel() { open = !open; publish() },
@@ -730,7 +732,7 @@ window.__ModuleLoader__.load({
                 type: 'checkbox',
                 className: 'dsh-wsf-check',
                 checked: selectedCount === 0,
-                onChange: () => filter.clear(),
+                onChange: () => filter.clearAndClose(),
               }),
               h('span', { className: 'dsh-wsf-name' }, t('panel.all')),
               h('span', { className: 'dsh-wsf-count' }, t('panel.allHint')))),
