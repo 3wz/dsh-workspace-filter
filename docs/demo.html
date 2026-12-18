@@ -29,9 +29,10 @@
   .panel-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 6px 0 8px; }
   .panel-title { font-size: 13px; font-weight: 600; }
   .clear { color: #7fb0ff; font-size: 12px; }
-  .modebar { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 6px; }
-  .mode-label { font-size: 12px; color: #7f838c; }
-  .modes { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: #303238; }
+  .modebar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 6px; }
+  .modes { flex: none; display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: #303238; }
+  .search { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; background: #303238; color: #e6e7ea; font: inherit; font-size: 12px; outline: none; }
+  .search::placeholder { color: #7f838c; }
   .mode { font-size: 12px; line-height: 18px; padding: 2px 10px; border-radius: 6px; color: #a6a9b0; }
   .mode.on { background: #24252a; color: #f1f2f4; font-weight: 600; }
   .sep { height: 1px; margin: 4px 6px; background: rgba(255,255,255,.08); }
@@ -63,10 +64,9 @@
   <div class="panel-col">
     <div class="panel">
       <div class="panel-head"><span class="panel-title">按工作区筛选</span><span class="clear">清除筛选</span></div>
-      <div class="modebar"><span class="mode-label">选择模式</span><span class="modes"><span class="mode" data-mode="single">单选</span><span class="mode" data-mode="multi">多选</span></span></div>
+      <div class="modebar"><span class="modes"><span class="mode" data-mode="single">单选</span><span class="mode" data-mode="multi">多选</span></span><input class="search" type="search" placeholder="搜索工作区…" aria-label="搜索工作区" readonly></div>
       <div id="panel-rows"></div>
       <div class="foot" id="panel-foot"></div>
-      <div class="foot">拖动右侧把手调整顺序，会同步到「按工作区」分组。也可聚焦把手后按 ↑ ↓。</div>
     </div>
   </div>
 </div>

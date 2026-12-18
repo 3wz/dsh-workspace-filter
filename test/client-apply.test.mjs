@@ -45,6 +45,10 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   let snapshot = { phase: 'ready', state: 'idle', items: baseItems, archivedSessionIds: [], pinnedSessionIds: [], error: null }
   const snapshotListeners = new Set()
   const insertCalls = []
+  const sessionStarts = []
+  const uiWorkspace = {
+    startSession(workspaceId, options) { sessionStarts.push([workspaceId, options]) },
+  }
   const workspaces = {
     list: {
       getSnapshot: () => snapshot,
@@ -143,12 +147,16 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   const ctx = {
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose) },
     locale: { register: () => () => {}, bind: () => (key) => key },
-    get(name) { return name === 'workspaces' ? workspaces : undefined },
+    get(name) {
+      if (name === 'workspaces') return workspaces
+      if (name === 'uiWorkspace') return uiWorkspace
+      return undefined
+    },
   }
   const filter = plugin.__testables.createController(ctx, (key) => key)
   if (attachController) cleanups.push(filter.attach())
   return {
-    filter, storage, rows, wsRows, overflowRows, styles, area, hints, titleEl, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces,
+    filter, storage, rows, wsRows, overflowRows, styles, area, hints, titleEl, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces, uiWorkspace, sessionStarts,
     currentSnapshot: () => snapshot,
     setSnapshot(next) { snapshot = next; for (const fn of snapshotListeners) fn() },
     setGroupBy(mode) { storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy: mode })) },
@@ -362,4 +370,62 @@ test('宿主重渲染改写标题后会被重新接管，卸载时还原宿主�
   h.filter.clear()
   for (const dispose of h.cleanups) dispose()
   assert.equal(h.titleEl.textContent, '工作区')
+})
+
+test('单选筛选后，无参的新会话请求默认落在所选工作区；显式传入的目标不被覆盖', () => {
+  const h = createHarness({ mode: 'single' })
+  const restore = h.plugin.__testables.installNewSessionWorkspace(h.filter, h.ctx)
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), [undefined, undefined], '未筛选时保持宿主默认')
+  h.filter.select('w1')
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w1', undefined])
+  h.uiWorkspace.startSession('w2', { prompt: '你好' })
+  assert.deepEqual(h.sessionStarts.at(-1), ['w2', { prompt: '你好' }])
+  h.filter.select('w3')
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w3', undefined])
+  restore()
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), [undefined, undefined], '还原后不再补全')
+})
+
+test('多选、清空筛选或所选工作区失效时，新会话保持宿主默认目标', () => {
+  const h = createHarness()
+  const restore = h.plugin.__testables.installNewSessionWorkspace(h.filter, h.ctx)
+  h.filter.toggle('w1')
+  h.filter.toggle('w3')
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), [undefined, undefined], '多选没有唯一目标')
+  h.filter.setMode('single')
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w1', undefined], '切到单选保留第一个已选项')
+  h.filter.clear()
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), [undefined, undefined])
+  h.filter.select('w2')
+  h.setSnapshot({ ...h.currentSnapshot(), items: h.currentSnapshot().items.filter((w) => w.workspaceId !== 'w2') })
+  assert.equal(h.filter.getState().selected.length, 0)
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), [undefined, undefined])
+  restore()
+})
+
+test('apply() 安装新会话工作区覆盖，卸载时还原宿主 startSession', () => {
+  const h = createHarness({ attachController: false })
+  const effects = []
+  const ctx = {
+    effect(fn) { const dispose = fn(); if (typeof dispose === 'function') effects.push(dispose) },
+    locale: { register: () => () => {}, bind: () => (key) => key },
+    get(name) {
+      if (name === 'workspaces') return h.workspaces
+      if (name === 'uiWorkspace') return h.uiWorkspace
+      return undefined
+    },
+  }
+  const original = h.uiWorkspace.startSession
+  assert.doesNotThrow(() => h.plugin.apply(ctx))
+  assert.notEqual(h.uiWorkspace.startSession, original)
+  for (const dispose of effects.reverse()) assert.doesNotThrow(dispose)
+  assert.equal(h.uiWorkspace.startSession, original)
 })

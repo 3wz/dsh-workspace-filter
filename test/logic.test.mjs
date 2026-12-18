@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildOwnerMap, computeInsertBefore, decideGroupVisibility, decideRowVisibility,
-  parseMode, parseSelection, pruneSelection, resolveSectionTitle, serializeSelection, workspaceLabel,
+  filterWorkspaces, parseMode, parseSelection, pruneSelection, resolveSectionTitle, serializeSelection, workspaceLabel,
 } from '../src/logic.js'
 
 const items = [
@@ -119,4 +119,24 @@ test('resolveSectionTitle：全部会话 / 单选工作区名 / 多选会话', (
   assert.equal(resolveSectionTitle({ mode: 'single', selectedCount: 1, ...texts }), '项目A')
   assert.equal(resolveSectionTitle({ mode: 'multi', selectedCount: 1, ...texts }), '多选会话')
   assert.equal(resolveSectionTitle({ mode: 'multi', selectedCount: 2, ...texts }), '多选会话')
+})
+
+test('filterWorkspaces：按标题/默认名/路径匹配，忽略大小写与首尾空白，多关键词取交集', () => {
+  const list = [
+    { workspaceId: 'w1', title: 'Project Alpha', path: 'D:/work/alpha' },
+    { workspaceId: 'w2', title: '', path: 'D:/work/Beta' },
+    { workspaceId: 'w3', title: '羊1全栈', path: 'C:/_Work/羊1' },
+    { workspaceId: 'w4', title: '项目模板', path: 'D:/templates' },
+  ]
+  assert.equal(filterWorkspaces(list, '', '默认工作区'), list)
+  assert.equal(filterWorkspaces(list, '   ', '默认工作区'), list)
+  assert.deepEqual(filterWorkspaces(list, 'alpha', '默认工作区').map((w) => w.workspaceId), ['w1'])
+  assert.deepEqual(filterWorkspaces(list, ' ALPHA ', '默认工作区').map((w) => w.workspaceId), ['w1'])
+  assert.deepEqual(filterWorkspaces(list, '羊1', '默认工作区').map((w) => w.workspaceId), ['w3'])
+  assert.deepEqual(filterWorkspaces(list, '默认工作区', '默认工作区').map((w) => w.workspaceId), ['w2'])
+  assert.deepEqual(filterWorkspaces(list, 'work beta', '默认工作区').map((w) => w.workspaceId), ['w2'])
+  assert.deepEqual(filterWorkspaces(list, '项目 模板', '默认工作区').map((w) => w.workspaceId), ['w4'])
+  assert.deepEqual(filterWorkspaces(list, 'work 羊1', '默认工作区').map((w) => w.workspaceId), ['w3'])
+  assert.deepEqual(filterWorkspaces(list, 'no-such-workspace', '默认工作区'), [])
+  assert.deepEqual(filterWorkspaces(list, '.*', '默认工作区'), [])
 })

@@ -88,6 +88,20 @@ export function workspaceLabel(workspace, fallback) {
   return title || fallback
 }
 
+/**
+ * 按关键字过滤工作区列表：空白分隔的每个关键词都需出现在显示名或路径中（忽略大小写）。
+ * 查询为空时原样返回列表。
+ */
+export function filterWorkspaces(items, query, fallbackLabel = '') {
+  const terms = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (terms.length === 0) return items
+  return items.filter((workspace) => {
+    const label = workspaceLabel(workspace, fallbackLabel).toLowerCase()
+    const path = typeof workspace?.path === 'string' ? workspace.path.toLowerCase() : ''
+    return terms.every((term) => label.includes(term) || path.includes(term))
+  })
+}
+
 /** 选择模式：多选（默认）或单选。 */
 export const MODE_STORAGE_KEY = 'dsh-workspace-filter.mode.v1'
 

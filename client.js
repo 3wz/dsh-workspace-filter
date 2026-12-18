@@ -91,6 +91,20 @@ window.__ModuleLoader__.load({
       return title || fallback
     }
 
+    /**
+     * 按关键字过滤工作区列表：空白分隔的每个关键词都需出现在显示名或路径中（忽略大小写）。
+     * 查询为空时原样返回列表。
+     */
+    function filterWorkspaces(items, query, fallbackLabel = '') {
+      const terms = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean)
+      if (terms.length === 0) return items
+      return items.filter((workspace) => {
+        const label = workspaceLabel(workspace, fallbackLabel).toLowerCase()
+        const path = typeof workspace?.path === 'string' ? workspace.path.toLowerCase() : ''
+        return terms.every((term) => label.includes(term) || path.includes(term))
+      })
+    }
+
     /** 选择模式：多选（默认）或单选。 */
     const MODE_STORAGE_KEY = 'dsh-workspace-filter.mode.v1'
 
@@ -125,16 +139,16 @@ window.__ModuleLoader__.load({
         'panel.allHint': '不选工作区，显示全部',
         'title.all': '全部会话',
         'title.multi': '多选会话',
-        'mode.label': '选择模式',
         'mode.group': '工作区选择模式',
         'mode.single': '单选',
         'mode.multi': '多选',
         'panel.clear': '清除筛选',
+        'panel.search': '搜索工作区…',
+        'panel.noMatch': '没有匹配的工作区',
         'panel.selectedCount': '已选 {n} 个工作区 · 只显示它们的会话',
         'panel.selectedNone': '未筛选 · 显示全部会话',
         'panel.loading': '正在加载工作区…',
         'panel.empty': '还没有工作区',
-        'panel.dragHint': '拖动右侧把手调整顺序，会同步到「按工作区」分组。也可聚焦把手后按 ↑ ↓。',
         'panel.dragHandle': '调整工作区顺序',
         'panel.reorderFailed': '调整顺序失败：{msg}',
         'panel.sessions': '{n} 个会话',
@@ -150,16 +164,16 @@ window.__ModuleLoader__.load({
         'panel.allHint': 'No workspace selected',
         'title.all': 'All sessions',
         'title.multi': 'Multiple sessions',
-        'mode.label': 'Selection mode',
         'mode.group': 'Workspace selection mode',
         'mode.single': 'Single',
         'mode.multi': 'Multiple',
         'panel.clear': 'Clear filter',
+        'panel.search': 'Search workspaces…',
+        'panel.noMatch': 'No matching workspaces',
         'panel.selectedCount': '{n} workspace(s) selected · showing only their sessions',
         'panel.selectedNone': 'No filter · showing all sessions',
         'panel.loading': 'Loading workspaces…',
         'panel.empty': 'No workspaces yet',
-        'panel.dragHint': 'Drag the handle to reorder; the workspace grouping follows. Or focus a handle and press the arrow keys.',
         'panel.dragHandle': 'Reorder workspace',
         'panel.reorderFailed': 'Reorder failed: {msg}',
         'panel.sessions': '{n} sessions',
@@ -185,8 +199,10 @@ window.__ModuleLoader__.load({
       '.dsh-wsf-clear:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }',
       '.dsh-wsf-clear:disabled { opacity: 0.4; cursor: default; }',
       '.dsh-wsf-modebar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 6px; }',
-      '.dsh-wsf-modelabel { font-size: 12px; color: var(--dsw-alias-label-tertiary); }',
-      '.dsh-wsf-modes { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--dsw-alias-bg-layer-3); }',
+      '.dsh-wsf-modes { flex: none; display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--dsw-alias-bg-layer-3); }',
+      '.dsh-wsf-search { flex: 1; min-width: 0; height: 26px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; outline: none; }',
+      '.dsh-wsf-search::placeholder { color: var(--dsw-alias-label-tertiary); }',
+      '.dsh-wsf-search:focus { border-color: var(--dsw-alias-state-business-primary); }',
       '.dsh-wsf-mode { border: 0; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 18px; padding: 2px 10px; border-radius: 6px; cursor: pointer; }',
       '.dsh-wsf-mode:hover { color: var(--dsw-alias-label-primary); }',
       '.dsh-wsf-mode[aria-pressed="true"] { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-weight: 600; }',
@@ -271,6 +287,15 @@ window.__ModuleLoader__.load({
         for (const listener of listeners) {
           try { listener() } catch (err) { console.error('[dsh-workspace-filter] listener failed:', err) }
         }
+      }
+
+      /** 单选筛选恰好选中一个仍存在的工作区时，新会话应默认落在它里面；否则交给宿主自己决定。 */
+      function newSessionWorkspace() {
+        if (mode !== 'single' || selected.size !== 1) return undefined
+        const id = [...selected][0]
+        const snapshot = source.getSnapshot()
+        const items = Array.isArray(snapshot?.items) ? snapshot.items : []
+        return items.some((workspace) => workspace.workspaceId === id) ? id : undefined
       }
 
       function applyFilter() {
@@ -445,6 +470,7 @@ window.__ModuleLoader__.load({
       const controller = {
         subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
         getState() { return state },
+        getNewSessionWorkspace: newSessionWorkspace,
         subscribeWorkspaces(listener) { return source.subscribe(listener) },
         getWorkspacesSnapshot() { return source.getSnapshot() },
         toggle(workspaceId) {
@@ -494,6 +520,30 @@ window.__ModuleLoader__.load({
       return controller
     }
 
+    /**
+     * 让「新会话」在单选筛选下默认落在所选工作区。
+     * 宿主 uiWorkspace.startSession() 不传 workspaceId 时会选当前会话或最近会话的工作区；
+     * 这里只补全这个缺省目标，显式指定的工作区（工作区行上的「新建会话」）与多选/未筛选状态保持原行为。
+     * @returns 卸载时还原宿主原方法的函数
+     */
+    function installNewSessionWorkspace(controller, ctx) {
+      let service
+      try { service = ctx.get('uiWorkspace') } catch { return () => {} }
+      if (!service || typeof service.startSession !== 'function') return () => {}
+      const own = Object.prototype.hasOwnProperty.call(service, 'startSession')
+      const original = service.startSession
+      const patched = function (workspaceId, options) {
+        const target = workspaceId === undefined ? controller.getNewSessionWorkspace() : undefined
+        return original.call(this, target === undefined ? workspaceId : target, options)
+      }
+      try { service.startSession = patched } catch { return () => {} }
+      return () => {
+        if (service.startSession !== patched) return
+        if (own) service.startSession = original
+        else delete service.startSession
+      }
+    }
+
     function GripIcon() {
       const dots = [[4, 3], [8, 3], [4, 8], [8, 8], [4, 13], [8, 13]]
       return h('svg', { width: 12, height: 16, viewBox: '0 0 12 16', fill: 'currentColor', 'aria-hidden': true },
@@ -515,12 +565,14 @@ window.__ModuleLoader__.load({
       const dragRef = useRef(null)
       const [pos, setPos] = useState(null)
       const [drag, setDrag] = useState(null)
+      const [query, setQuery] = useState('')
       const items = Array.isArray(wsSnapshot?.items) ? wsSnapshot.items : []
       const phase = wsSnapshot?.phase
       const selectedCount = state.selected.length
       const single = state.mode === 'single'
       const selectedSet = new Set(state.selected)
-      const order = items.map((workspace) => workspace.workspaceId)
+      const filteredItems = filterWorkspaces(items, query, t('defaultWorkspace'))
+      const order = filteredItems.map((workspace) => workspace.workspaceId)
 
       useLayoutEffect(() => {
         if (!state.open) { setPos(null); return }
@@ -551,7 +603,11 @@ window.__ModuleLoader__.load({
           window.removeEventListener('resize', place)
           window.removeEventListener('scroll', place, true)
         }
-      }, [state.open, items.length, phase])
+      }, [state.open, items.length, phase, query])
+
+      useEffect(() => {
+        if (!state.open) setQuery('')
+      }, [state.open])
 
       useEffect(() => {
         if (!state.open) return undefined
@@ -654,10 +710,19 @@ window.__ModuleLoader__.load({
             onClick: () => filter.clear(),
           }, t('panel.clear'))),
         h('div', { className: 'dsh-wsf-modebar' },
-          h('span', { className: 'dsh-wsf-modelabel' }, t('mode.label')),
           h('div', { className: 'dsh-wsf-modes', role: 'group', 'aria-label': t('mode.group') },
             h('button', { type: 'button', className: 'dsh-wsf-mode', 'data-mode': 'single', 'aria-pressed': single ? 'true' : 'false', onClick: () => filter.setMode('single') }, t('mode.single')),
-            h('button', { type: 'button', className: 'dsh-wsf-mode', 'data-mode': 'multi', 'aria-pressed': single ? 'false' : 'true', onClick: () => filter.setMode('multi') }, t('mode.multi')))),
+            h('button', { type: 'button', className: 'dsh-wsf-mode', 'data-mode': 'multi', 'aria-pressed': single ? 'false' : 'true', onClick: () => filter.setMode('multi') }, t('mode.multi'))),
+          h('input', {
+            type: 'search',
+            className: 'dsh-wsf-search',
+            value: query,
+            placeholder: t('panel.search'),
+            'aria-label': t('panel.search'),
+            spellCheck: false,
+            autoComplete: 'off',
+            onChange: (event) => setQuery(event.target.value),
+          })),
         h('div', { className: 'dsh-wsf-list', role: 'group', 'aria-label': t('panel.title') },
           h('div', { className: 'dsh-wsf-item' },
             h('label', null,
@@ -672,7 +737,7 @@ window.__ModuleLoader__.load({
           items.length > 0 && h('div', { className: 'dsh-wsf-sep' }),
           phase !== 'ready' && items.length === 0 && h('div', { className: 'dsh-wsf-loading' }, t('panel.loading')),
           phase === 'ready' && items.length === 0 && h('div', { className: 'dsh-wsf-loading' }, t('panel.empty')),
-          items.map((workspace) => {
+          filteredItems.map((workspace) => {
             const id = workspace.workspaceId
             const label = labelOf(workspace)
             const count = Array.isArray(workspace.sessionIds) ? workspace.sessionIds.length : 0
@@ -709,10 +774,10 @@ window.__ModuleLoader__.load({
                 onDragEnd: endDrag,
                 onKeyDown: onHandleKeyDown(id),
               }, h(GripIcon)))
-          })),
+          }),
+          phase === 'ready' && items.length > 0 && filteredItems.length === 0 && h('div', { className: 'dsh-wsf-loading' }, t('panel.noMatch'))),
         h('div', { className: 'dsh-wsf-foot' },
           selectedCount > 0 ? fmt(t('panel.selectedCount'), { n: selectedCount }) : t('panel.selectedNone')),
-        h('div', { className: 'dsh-wsf-foot' }, t('panel.dragHint')),
         state.error && h('div', { className: 'dsh-wsf-error', role: 'alert' }, fmt(t('panel.reorderFailed'), { msg: state.error })),
       ), document.body) : null
 
@@ -769,6 +834,7 @@ window.__ModuleLoader__.load({
           const t = ctx.locale.bind(NS)
           const controller = createController(ctx, t)
           diag('apply:controller')
+          ctx.effect(() => installNewSessionWorkspace(controller, ctx), 'dsh-workspace-filter: new session workspace')
           ctx.effect(() => {
             document.getElementById(STYLE_ID)?.remove()
             const style = document.createElement('style')
@@ -790,7 +856,7 @@ window.__ModuleLoader__.load({
           throw err
         }
       },
-      __testables: { createController, createButtonMount, findHeaderActions },
+      __testables: { createController, createButtonMount, findHeaderActions, installNewSessionWorkspace, filterWorkspaces },
     }
   },
 })

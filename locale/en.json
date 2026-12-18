@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Workspace filter",
-    "description": "Adds a filter button to the session sidebar header. Open it to multi-select workspaces; the single session list then shows only sessions from the selected workspaces, and selecting none shows everything. The workspace list follows the built-in workspace picker order and can be reordered by dragging its handles (or focusing one and pressing the arrow keys); the new order is synced to the \"By workspace\" grouping. Filtering applies to the single-list grouping only, and the selection is stored in this browser."
+    "description": "Adds a workspace filter button to the session sidebar header. Open it to single- or multi-select workspaces and narrow the session list to their sessions (flat, by-workspace, and workspace-tree groupings); selecting none shows everything. A search box filters the workspace list by name or path. Reorder workspaces with the drag handles or arrow keys, synced to the built-in \"By workspace\" grouping. With a single selected workspace, New Session defaults to that workspace. Selection and mode are stored in this browser."
   }
 }
