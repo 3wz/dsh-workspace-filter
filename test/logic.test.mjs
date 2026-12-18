@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildOwnerMap, computeInsertBefore, decideGroupVisibility, decideRowVisibility,
-  parseMode, parseSelection, pruneSelection, serializeSelection, workspaceLabel,
+  parseMode, parseSelection, pruneSelection, resolveSectionTitle, serializeSelection, workspaceLabel,
 } from '../src/logic.js'
 
 const items = [
@@ -110,4 +110,13 @@ test('workspaceLabel：空标题回退默认名', () => {
   assert.equal(workspaceLabel({ title: '' }, '默认工作区'), '默认工作区')
   assert.equal(workspaceLabel({}, '默认工作区'), '默认工作区')
   assert.equal(workspaceLabel(null, '默认工作区'), '默认工作区')
+})
+
+test('resolveSectionTitle：全部会话 / 单选工作区名 / 多选会话', () => {
+  const texts = { allText: '全部会话', multiText: '多选会话', workspaceTitle: '项目A' }
+  assert.equal(resolveSectionTitle({ mode: 'single', selectedCount: 0, ...texts }), '全部会话')
+  assert.equal(resolveSectionTitle({ mode: 'multi', selectedCount: 0, ...texts }), '全部会话')
+  assert.equal(resolveSectionTitle({ mode: 'single', selectedCount: 1, ...texts }), '项目A')
+  assert.equal(resolveSectionTitle({ mode: 'multi', selectedCount: 1, ...texts }), '多选会话')
+  assert.equal(resolveSectionTitle({ mode: 'multi', selectedCount: 2, ...texts }), '多选会话')
 })

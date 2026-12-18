@@ -19,6 +19,7 @@ DeepSeek Harness（DSH）侧边栏的「工作区筛选」插件：按工作区�
   - 多选切到单选时只保留已选中的第一个工作区；模式与已选集合分别保存在本机 localStorage（`dsh-workspace-filter.mode.v1`、`dsh-workspace-filter.selection.v1`）。
 - **所有分组模式生效**：单列表 → 只显示所选工作区的会话；按工作区 → 只显示所选工作区的分组（其余分组与未分组隐藏）；按工作区树 → 同样按工作区过滤分组行与会话行。
 - **显示全部**：不选任何工作区（点「全部会话」或「清除筛选」）恢复完整列表。
+- **会话标题联动**：侧边栏会话标题随筛选状态变化——未选工作区（全部会话）显示「全部会话」；单选模式选中后显示该工作区名称（空标题回退「默认工作区」）；多选模式已选时显示「多选会话」。宿主重渲染改写标题后会自动重新接管，插件卸载时还原宿主文案。
 - **顺序一致**：面板里的工作区顺序取自 Host 工作区快照（`workspaces.list`），与内置工作区选择器的顺序一致。
 - **拖动排序并同步**：拖动每行右侧把手（或聚焦把手后按 ↑ / ↓）调整顺序，调用 Host 的 `workspaces.insertBefore`，内置「按工作区」分组顺序与工作区选择器一起变化（乐观更新 + Host 确认）。
 - **状态持久化**：工作区被删除后自动剔除失效选项。
@@ -36,7 +37,7 @@ DeepSeek Harness（DSH）侧边栏的「工作区筛选」插件：按工作区�
 
 - **按钮挂载**：运行版 DSH 0.3.0-rc.3 的 ui-workspace 没有可用的 header 扩展槽，因此插件把按钮 React 组件挂载到侧边栏标题栏 `[data-sidebar-workspace-header]` 的操作按钮（视图选项、新建）之后；面板通过 portal 渲染到 `body`，样式使用宿主 `--dsw-*` 主题变量（跟随明暗主题）。宿主重渲染后由 `MutationObserver` 自动恢复挂载；侧边栏折叠成窄轨（没有视图选项按钮）时不显示。
 - **过滤实现**：DSH 0.3.0 的内置工作区浏览器没有「按工作区过滤」扩展点，因此采用低侵入的 DOM 标记：插件给不属于所选工作区的 `[data-row-key^="session:"]` 会话行，以及未选中的 `[data-row-key^="workspace:"]` 工作区分组行加 `data-dsh-wsf-hidden="true"`，再由插件样式 `display: none`。内置组件的状态不被改写；React 重新渲染行时由 `MutationObserver` 重新标记。
-- **依赖契约**：内置侧边栏的 `[data-slot="sidebar.workspaces"]`、`[data-sidebar-workspace-header]`、按钮的 `aria-label`（视图选项 / 添加工作区）、`[data-row-key="session:<id>"]`、`[data-row-key="workspace:<workspaceId>"]`、`[data-sidebar-list-area]`。DSH 升级若改动这些结构，需要适配。
+- **依赖契约**：内置侧边栏的 `[data-slot="sidebar.workspaces"]`、`[data-sidebar-workspace-header]` 及其标题 `span[class*="sectionLabel"]`、按钮的 `aria-label`（视图选项 / 添加工作区）、`[data-row-key="session:<id>"]`、`[data-row-key="workspace:<workspaceId>"]`、`[data-sidebar-list-area]`。DSH 升级若改动这些结构，需要适配。标题通过修改现有文本节点的 `nodeValue` 写入（不替换文本节点），并在 `MutationObserver` 开启 `characterData` 监听后自动重新接管；别改成直接用 `textContent` 覆盖，否则 React 持有的旧文本节点会脱离 DOM，后续标题更新（如切换分组）会失效。
 - 过滤不改变内置排序；分组内会话顺序由内置视图决定。
 - 工作区顺序由 Host 持久化；`insertBefore` 的语义是「把工作区放到另一个工作区之前」，移动到末尾时不传锚点。
 - **诊断**：加载与注册过程会记录到 localStorage 的 `dsh-workspace-filter.diag`（最近 40 步），按钮不出现时可先看这一项。
@@ -45,7 +46,7 @@ DeepSeek Harness（DSH）侧边栏的「工作区筛选」插件：按工作区�
 
 ```bash
 node build.mjs   # 把 src/logic.js 内联进 src/client.js，生成 client.js
-node --test      # 纯逻辑、清单/模块加载与接线冒烟测试（26 条）
+node --test      # 纯逻辑、清单/模块加载与接线冒烟测试（29 条）
 ```
 
 - `src/logic.js`：不依赖 DOM 的纯逻辑（选择/模式解析、会话行与工作区分组行的可见性判定、拖拽落点 → insertBefore 参数）。

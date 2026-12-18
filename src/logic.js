@@ -94,3 +94,13 @@ export const MODE_STORAGE_KEY = 'dsh-workspace-filter.mode.v1'
 export function parseMode(raw) {
   return raw === 'single' ? 'single' : 'multi'
 }
+
+/**
+ * 侧边栏会话标题文案：未选工作区（全部会话）→ allText；
+ * 单选且已选 → 工作区名称；多选且已选 → multiText。
+ */
+export function resolveSectionTitle({ mode, selectedCount, workspaceTitle, allText, multiText }) {
+  if (!selectedCount) return allText
+  if (mode === 'single') return workspaceTitle
+  return multiText
+}

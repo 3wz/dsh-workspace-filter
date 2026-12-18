@@ -18,6 +18,8 @@ window.__ModuleLoader__.load({
         'panel.title': '按工作区筛选',
         'panel.all': '全部会话',
         'panel.allHint': '不选工作区，显示全部',
+        'title.all': '全部会话',
+        'title.multi': '多选会话',
         'mode.label': '选择模式',
         'mode.group': '工作区选择模式',
         'mode.single': '单选',
@@ -41,6 +43,8 @@ window.__ModuleLoader__.load({
         'panel.title': 'Filter by workspace',
         'panel.all': 'All sessions',
         'panel.allHint': 'No workspace selected',
+        'title.all': 'All sessions',
+        'title.multi': 'Multiple sessions',
         'mode.label': 'Selection mode',
         'mode.group': 'Workspace selection mode',
         'mode.single': 'Single',
@@ -153,6 +157,9 @@ window.__ModuleLoader__.load({
       let ensure = null
       let rafId = null
       let state = null
+      let titleEl = null
+      let titleOriginal = null
+      let titleApplied = null
 
       function publish() {
         state = { open, selected: [...selected], mode, busy, error }
@@ -192,6 +199,57 @@ window.__ModuleLoader__.load({
           else if (show && hiddenNow) groupRow.removeAttribute(HIDDEN_ATTR)
         }
         syncEmptyHint(filtering && total > 0 && visible === 0)
+        syncSectionTitle(items)
+      }
+
+      /** 找到侧边栏标题（宿主 span 的类名以 sectionLabel 结尾，带哈希前缀）。 */
+      function findSectionTitle() {
+        const header = document.querySelector('[data-sidebar-workspace-header]')
+        return header ? header.querySelector('span[class*="sectionLabel"]') : null
+      }
+
+      /**
+       * 同步侧边栏标题：全部会话 →「全部会话」；单选选中 → 工作区名；多选选中 →「多选会话」。
+       * React 重渲染会把标题改回宿主文案，这里记录宿主写回的文案，卸载时用它恢复。
+       */
+      function writeSectionTitle(el, text) {
+        // 优先改现有文本节点的 nodeValue：直接换 textContent 会让 React 持有的旧文本节点脱离 DOM，之后它的更新全部失效。
+        const node = el.firstChild
+        if (node && node.nodeType === 3 && node === el.lastChild) node.nodeValue = text
+        else el.textContent = text
+      }
+
+      function syncSectionTitle(items) {
+        const el = findSectionTitle()
+        if (!el) { titleEl = null; titleApplied = null; titleOriginal = null; return }
+        const current = el.textContent
+        if (el !== titleEl) {
+          titleEl = el
+          titleOriginal = current
+          titleApplied = null
+        } else if (current !== titleApplied) {
+          titleOriginal = current
+        }
+        const single = mode === 'single'
+        const picked = single && selected.size > 0
+          ? items.find((workspace) => workspace.workspaceId === [...selected][0])
+          : null
+        const next = resolveSectionTitle({
+          mode,
+          selectedCount: selected.size,
+          workspaceTitle: workspaceLabel(picked || {}, t('defaultWorkspace')),
+          allText: t('title.all'),
+          multiText: t('title.multi'),
+        })
+        if (current !== next) writeSectionTitle(el, next)
+        titleApplied = next
+      }
+
+      function restoreSectionTitle() {
+        if (titleEl && titleApplied !== null && titleEl.textContent === titleApplied) writeSectionTitle(titleEl, titleOriginal)
+        titleEl = null
+        titleApplied = null
+        titleOriginal = null
       }
 
       function syncEmptyHint(show) {
@@ -252,6 +310,7 @@ window.__ModuleLoader__.load({
           rafId = null
         }
         scheduled = false
+        restoreSectionTitle()
         for (const node of document.querySelectorAll('[' + EMPTY_ATTR + ']')) node.remove()
         for (const row of document.querySelectorAll('[' + HIDDEN_ATTR + ']')) row.removeAttribute(HIDDEN_ATTR)
       }
@@ -312,7 +371,7 @@ window.__ModuleLoader__.load({
           ensure = typeof ensureMounted === 'function' ? ensureMounted : null
           const unsubscribe = source.subscribe(onSnapshot)
           const observer = new MutationObserver(onMutations)
-          observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-row-key'] })
+          observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-row-key'] })
           const initial = setTimeout(() => { applyFilter(); if (ensure) ensure() }, 0)
           return () => {
             ensure = null

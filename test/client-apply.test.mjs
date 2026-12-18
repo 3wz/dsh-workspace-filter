@@ -68,6 +68,13 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   const area = fakeEl('div')
   const hints = []
   const workspaceRow = fakeEl('div')
+  const titleEl = fakeEl('span')
+  titleEl.className = 'GAkraW_sectionLabel GAkraW_wide'
+  titleEl.textContent = '会话'
+  const headerEl = fakeEl('div')
+  headerEl.appendChild(titleEl)
+  headerEl.querySelector = (selector) => (selector === 'span[class*="sectionLabel"]' ? titleEl : null)
+  headerEl.querySelectorAll = () => []
   const document = {
     head: fakeEl('head'), body: fakeEl('body'),
     createElement: fakeEl,
@@ -75,6 +82,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     addEventListener() {}, removeEventListener() {},
     querySelector(selector) {
       if (selector === SLOT_ROOT) return rootEl
+      if (selector === '[data-sidebar-workspace-header]') return headerEl
       if (selector === SLOT_ROOT + ' [data-row-key^="workspace:"]') return currentGroupBy() === 'flat' ? null : workspaceRow
       if (selector === '[data-sidebar-list-area]') return area
       return null
@@ -132,7 +140,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   const filter = plugin.__testables.createController(ctx, (key) => key)
   if (attachController) cleanups.push(filter.attach())
   return {
-    filter, storage, rows, area, hints, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces,
+    filter, storage, rows, area, hints, titleEl, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces,
     currentSnapshot: () => snapshot,
     setSnapshot(next) { snapshot = next; for (const fn of snapshotListeners) fn() },
     setGroupBy(mode) { storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy: mode })) },
@@ -303,4 +311,39 @@ test('effect cleanup 恢复被隐藏的行', () => {
   assert.deepEqual(h.hiddenIds(), ['s3', 's4', 'sX'])
   for (const dispose of h.cleanups.reverse()) dispose()
   assert.deepEqual(h.hiddenIds(), [])
+})
+
+test('侧边栏标题随筛选状态变化：全部会话 / 单选工作区名 / 多选会话', () => {
+  const h = createHarness()
+  h.filter.applyFilter()
+  assert.equal(h.titleEl.textContent, 'title.all')
+  h.filter.toggle('w1')
+  assert.equal(h.titleEl.textContent, 'title.multi')
+  h.filter.toggle('w3')
+  assert.equal(h.titleEl.textContent, 'title.multi')
+  h.filter.clear()
+  assert.equal(h.titleEl.textContent, 'title.all')
+  h.filter.setMode('single')
+  h.filter.select('w1')
+  assert.equal(h.titleEl.textContent, '项目 A')
+  h.filter.select('w2')
+  assert.equal(h.titleEl.textContent, 'defaultWorkspace')
+  h.filter.clear()
+  assert.equal(h.titleEl.textContent, 'title.all')
+  h.filter.setMode('multi')
+  h.filter.toggle('w1')
+  assert.equal(h.titleEl.textContent, 'title.multi')
+})
+
+test('宿主重渲染改写标题后会被重新接管，卸载时还原宿主文案', () => {
+  const h = createHarness()
+  h.filter.applyFilter()
+  h.filter.toggle('w1')
+  assert.equal(h.titleEl.textContent, 'title.multi')
+  h.titleEl.textContent = '工作区'
+  h.filter.applyFilter()
+  assert.equal(h.titleEl.textContent, 'title.multi')
+  h.filter.clear()
+  for (const dispose of h.cleanups) dispose()
+  assert.equal(h.titleEl.textContent, '工作区')
 })
