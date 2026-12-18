@@ -64,9 +64,17 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   }
   const rows = sessionIds.map(sessionRow)
   const wsRows = ['w1', 'w2', 'w3', 'ungrouped'].map((key) => { const el = fakeEl('div'); el.setAttribute('data-row-key', 'workspace:' + key); return el })
-  const rootEl = { querySelectorAll(selector) { if (selector === '[data-row-key^="session:"]') return rows; if (selector === '[data-row-key^="workspace:"]') return wsRows; return [] } }
+  const overflowRows = ['w1', 'w2', 'w3', 'ungrouped'].map((key) => { const el = fakeEl('button'); el.setAttribute('data-row-key', 'overflow:' + key); return el })
+  const rootEl = {
+    querySelectorAll(selector) {
+      if (selector === '[data-row-key^="session:"]') return rows
+      if (selector === '[data-row-key^="workspace:"], [data-row-key^="overflow:"]') return [...wsRows, ...overflowRows]
+      return []
+    },
+  }
   const area = fakeEl('div')
   const hints = []
+  const styles = []
   const workspaceRow = fakeEl('div')
   const titleEl = fakeEl('span')
   titleEl.className = 'GAkraW_sectionLabel GAkraW_wide'
@@ -90,7 +98,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     querySelectorAll(selector) {
       if (selector === '[data-row-key^="session:"]') return rows
       if (selector === '[data-dsh-wsf-empty]') return area.children.filter((el) => el.getAttribute && el.getAttribute('data-dsh-wsf-empty') !== null && !el.removed)
-      if (selector === '[data-dsh-wsf-hidden]') return [...rows, ...wsRows].filter((r) => r.getAttribute('data-dsh-wsf-hidden') === 'true')
+      if (selector === '[data-dsh-wsf-hidden]') return [...rows, ...wsRows, ...overflowRows].filter((r) => r.getAttribute('data-dsh-wsf-hidden') === 'true')
       return []
     },
   }
@@ -102,7 +110,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   const origCreateElement = document.createElement
   document.createElement = (tag) => {
     const el = origCreateElement(tag)
-    if (String(tag).toLowerCase() === 'style') { el.id = ''; el.textContent = ''; el.remove = () => {} }
+    if (String(tag).toLowerCase() === 'style') { el.id = ''; el.textContent = ''; el.remove = () => {}; styles.push(el) }
     const origAppend = el.appendChild
     el.appendChild = (child) => { if (child.getAttribute && child.getAttribute('data-dsh-wsf-empty') !== null) hints.push(child); return origAppend.call(el, child) }
     return el
@@ -140,7 +148,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   const filter = plugin.__testables.createController(ctx, (key) => key)
   if (attachController) cleanups.push(filter.attach())
   return {
-    filter, storage, rows, area, hints, titleEl, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces,
+    filter, storage, rows, wsRows, overflowRows, styles, area, hints, titleEl, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces,
     currentSnapshot: () => snapshot,
     setSnapshot(next) { snapshot = next; for (const fn of snapshotListeners) fn() },
     setGroupBy(mode) { storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy: mode })) },
@@ -148,6 +156,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     hiddenIds() { return rows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') === 'true').map((r) => r.getAttribute('data-row-key').slice(8)) },
     visibleIds() { return rows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') !== 'true').map((r) => r.getAttribute('data-row-key').slice(8)) },
     visibleGroupKeys() { return wsRows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') !== 'true').map((r) => r.getAttribute('data-row-key').slice(10)) },
+    visibleOverflowKeys() { return overflowRows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') !== 'true').map((r) => r.getAttribute('data-row-key').slice(9)) },
   }
 }
 
@@ -175,6 +184,8 @@ test('apply() 完成接线：注册样式与列表监听，并可全部清理', 
   }
   assert.doesNotThrow(() => h.plugin.apply(ctx))
   assert.ok(effects.length >= 3)
+  const css = h.styles.map((style) => style.textContent).join('\n')
+  assert.match(css, /\[data-slot="sidebar\.workspaces"\] \[data-dsh-wsf-hidden="true"\] \{ display: none !important; \}/)
   for (const dispose of effects.reverse()) assert.doesNotThrow(dispose)
 })
 
@@ -200,18 +211,23 @@ test('按工作区分组同样过滤：只显示所选工作区的会话行与�
   const h = createHarness({ groupBy: 'workspace' })
   h.filter.applyFilter()
   assert.deepEqual(h.visibleGroupKeys(), ['w1', 'w2', 'w3', 'ungrouped'])
+  assert.deepEqual(h.visibleOverflowKeys(), ['w1', 'w2', 'w3', 'ungrouped'])
   h.filter.toggle('w1')
   assert.deepEqual(h.visibleIds(), ['s1', 's2'])
   assert.deepEqual(h.visibleGroupKeys(), ['w1'])
+  assert.deepEqual(h.visibleOverflowKeys(), ['w1'])
   h.filter.toggle('w3')
   assert.deepEqual(h.visibleIds(), ['s1', 's2', 's4'])
   assert.deepEqual(h.visibleGroupKeys(), ['w1', 'w3'])
+  assert.deepEqual(h.visibleOverflowKeys(), ['w1', 'w3'])
   h.filter.setMode('single')
   assert.deepEqual(h.visibleIds(), ['s1', 's2'])
   assert.deepEqual(h.visibleGroupKeys(), ['w1'])
+  assert.deepEqual(h.visibleOverflowKeys(), ['w1'])
   h.filter.clear()
   assert.deepEqual(h.visibleIds(), ['s1', 's2', 's3', 's4', 'sX'])
   assert.deepEqual(h.visibleGroupKeys(), ['w1', 'w2', 'w3', 'ungrouped'])
+  assert.deepEqual(h.visibleOverflowKeys(), ['w1', 'w2', 'w3', 'ungrouped'])
 })
 
 test('拖拽落点调用 workspaces.insertBefore，可移到末尾和任意位置', async () => {

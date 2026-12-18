@@ -65,7 +65,7 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = [
-      '[data-slot="sidebar.workspaces"] [data-row-key^="session:"][data-dsh-wsf-hidden="true"] { display: none !important; }',
+      '[data-slot="sidebar.workspaces"] [data-dsh-wsf-hidden="true"] { display: none !important; }',
       '[data-dsh-wsf-host] { display: inline-flex; align-items: center; flex: none; }',
       'button[data-wsf-button] { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: none; border-radius: var(--dsw-radius-sm, 6px); padding: 0; background: transparent; cursor: pointer; color: var(--dsw-alias-label-secondary); }',
       'button[data-wsf-button]:hover { background: var(--dsw-alias-interactive-bg-hover); }',
@@ -189,11 +189,14 @@ window.__ModuleLoader__.load({
           else if (show && hiddenNow) row.removeAttribute(HIDDEN_ATTR)
           if (show) visible += 1
         }
-        // 工作区分组行（按工作区 / 按工作区树）：有筛选时只保留所选工作区的分组；未分组等其他分组一并隐藏。
-        for (const groupRow of root.querySelectorAll('[data-row-key^="workspace:"]')) {
+        // 工作区分组行（按工作区 / 按工作区树）与「展开更多」行：有筛选时只保留所选工作区的分组；未分组等其他分组一并隐藏。
+        for (const groupRow of root.querySelectorAll('[data-row-key^="workspace:"], [data-row-key^="overflow:"]')) {
           const key = groupRow.getAttribute('data-row-key') || ''
-          if (!key.startsWith('workspace:')) continue
-          const show = decideGroupVisibility({ filtering, selectedSet: selected, groupKey: key.slice('workspace:'.length) })
+          const colon = key.indexOf(':')
+          if (colon < 0) continue
+          const prefix = key.slice(0, colon)
+          if (prefix !== 'workspace' && prefix !== 'overflow') continue
+          const show = decideGroupVisibility({ filtering, selectedSet: selected, groupKey: key.slice(colon + 1) })
           const hiddenNow = groupRow.getAttribute(HIDDEN_ATTR) === 'true'
           if (!show && !hiddenNow) groupRow.setAttribute(HIDDEN_ATTR, 'true')
           else if (show && hiddenNow) groupRow.removeAttribute(HIDDEN_ATTR)
