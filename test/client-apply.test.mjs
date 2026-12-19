@@ -15,6 +15,12 @@ function fakeEl(tag) {
   const el = {
     tagName: String(tag).toUpperCase(), className: '', attrs: new Map(), children: [], textContent: '', removed: false,
     parentElement: null,
+    get previousElementSibling() {
+      if (!this.parentElement) return null
+      const siblings = this.parentElement.children
+      const index = siblings.indexOf(this)
+      return index > 0 ? siblings[index - 1] : null
+    },
     setAttribute(k, v) { this.attrs.set(k, String(v)) },
     getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null },
     removeAttribute(k) { this.attrs.delete(k) },
@@ -23,6 +29,13 @@ function fakeEl(tag) {
     addEventListener() {},
     focus() {},
     remove() { this.removed = true; if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((node) => node !== this) },
+    insertAdjacentElement(position, node) {
+      if (position !== 'afterend' || !this.parentElement) return null
+      node.parentElement = this.parentElement
+      const siblings = this.parentElement.children
+      siblings.splice(siblings.indexOf(this) + 1, 0, node)
+      return node
+    },
   }
   return el
 }
@@ -33,7 +46,7 @@ function sessionRow(id) {
   return el
 }
 
-function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4', 'sX'], insertEach = true, attachController = true, mode = null } = {}) {
+function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4', 'sX'], insertEach = true, attachController = true, mode = null, legacyDom = false } = {}) {
   const storage = new Map()
   if (groupBy !== null) storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy }))
   if (mode !== null) storage.set('dsh-workspace-filter.mode.v1', mode)
@@ -81,8 +94,15 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
       if (selector === '[data-row-key^="workspace:"], [data-row-key^="overflow:"]') return [...wsRows, ...overflowRows]
       return []
     },
+    querySelector(selector) {
+      if (!legacyDom) return null
+      if (selector === 'span[class*="sectionLabel"]') return titleEl
+      if (selector === '[class*="listArea"]') return area
+      return null
+    },
   }
   const area = fakeEl('div')
+  area.className = 'bhn1Oq_listArea'
   const hints = []
   const styles = []
   const workspaceRow = fakeEl('div')
@@ -90,9 +110,15 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   titleEl.className = 'GAkraW_sectionLabel GAkraW_wide'
   titleEl.textContent = '会话'
   const headerEl = fakeEl('div')
+  const optionsButton = fakeEl('button')
+  optionsButton.setAttribute('aria-label', '视图选项')
+  const actionsEl = fakeEl('div')
+  actionsEl.className = 'bhn1Oq_headerActions'
+  actionsEl.appendChild(optionsButton)
   headerEl.appendChild(titleEl)
+  headerEl.appendChild(actionsEl)
   headerEl.querySelector = (selector) => (selector === 'span[class*="sectionLabel"]' ? titleEl : null)
-  headerEl.querySelectorAll = () => []
+  headerEl.querySelectorAll = (selector) => (selector === 'button' ? [optionsButton] : [])
   const document = {
     head: fakeEl('head'), body: fakeEl('body'),
     createElement: fakeEl,
@@ -100,9 +126,9 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     addEventListener() {}, removeEventListener() {},
     querySelector(selector) {
       if (selector === SLOT_ROOT) return rootEl
-      if (selector === '[data-sidebar-workspace-header]') return headerEl
+      if (selector === '[data-sidebar-workspace-header]') return legacyDom ? null : headerEl
       if (selector === SLOT_ROOT + ' [data-row-key^="workspace:"]') return currentGroupBy() === 'flat' ? null : workspaceRow
-      if (selector === '[data-sidebar-list-area]') return area
+      if (selector === '[data-sidebar-list-area]') return legacyDom ? null : area
       return null
     },
     querySelectorAll(selector) {
@@ -164,6 +190,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   if (attachController) cleanups.push(filter.attach())
   return {
     filter, storage, rows, wsRows, overflowRows, styles, area, hints, titleEl, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces, uiWorkspace, sessionStarts,
+    headerEl, actionsEl, optionsButton,
     sessionStatus, setStatuses(next) { statusSnapshot = next; for (const listener of [...statusListeners]) listener() },
     currentSnapshot: () => snapshot,
     setSnapshot(next) { snapshot = next; for (const fn of snapshotListeners) fn() },
@@ -173,6 +200,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     visibleIds() { return rows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') !== 'true').map((r) => r.getAttribute('data-row-key').slice(8)) },
     visibleGroupKeys() { return wsRows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') !== 'true').map((r) => r.getAttribute('data-row-key').slice(10)) },
     visibleOverflowKeys() { return overflowRows.filter((r) => r.getAttribute('data-dsh-wsf-hidden') !== 'true').map((r) => r.getAttribute('data-row-key').slice(9)) },
+    mountHosts() { return headerEl.children.filter((el) => el.getAttribute && el.getAttribute('data-dsh-wsf-host') !== null && !el.removed) },
   }
 }
 
@@ -488,4 +516,39 @@ test('控制器订阅宿主会话状态表：快照更新会通知订阅者，�
   assert.equal(typeof noop, 'function')
   noop()
   assert.equal(fired, false)
+})
+
+test('旧版 0.2.x 没有 data-sidebar-* 标记时：按 sectionLabel / listArea 类名定位，可改标题、显示空提示并挂载按钮', () => {
+  const h = createHarness({ legacyDom: true, sessionIds: ['s3'] })
+  h.filter.applyFilter()
+  assert.equal(h.titleEl.textContent, 'title.all', '旧版标题应能通过 sectionLabel 找到并同步')
+
+  h.filter.toggle('w1')
+  assert.equal(h.titleEl.textContent, 'title.multi')
+  assert.equal(h.emptyHints().length, 1, '旧版 listArea 应能通过类名找到并插入空提示')
+  assert.equal(h.emptyHints()[0].parentElement, h.area)
+
+  const mount = h.plugin.__testables.createButtonMount(h.filter, (key) => key)
+  mount.sync()
+  assert.equal(h.mountHosts().length, 1, '旧版 header 应能挂载按钮宿主节点')
+  assert.equal(h.mountHosts()[0].parentElement, h.headerEl)
+  assert.equal(h.mountHosts()[0].previousElementSibling, h.actionsEl)
+  mount.sync()
+  assert.equal(h.mountHosts().length, 1, '重复 sync 不应重复挂载')
+  mount.unmount()
+  assert.equal(h.mountHosts().length, 0)
+})
+
+test('新版 0.2.2-rc.2+：优先使用 data-sidebar-workspace-header / data-sidebar-list-area 标记', () => {
+  const h = createHarness()
+  assert.equal(h.plugin.__testables.findWorkspaceHeader(), h.headerEl)
+  assert.equal(h.plugin.__testables.findListArea(), h.area)
+  h.filter.applyFilter()
+  assert.equal(h.titleEl.textContent, 'title.all')
+  const mount = h.plugin.__testables.createButtonMount(h.filter, (key) => key)
+  mount.sync()
+  assert.equal(h.mountHosts().length, 1)
+  assert.equal(h.mountHosts()[0].previousElementSibling, h.actionsEl)
+  mount.unmount()
+  assert.equal(h.mountHosts().length, 0)
 })

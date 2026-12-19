@@ -22,13 +22,22 @@ DeepSeek Harness（DSH）侧边栏的「工作区筛选」插件：按工作区�
 
 ## 安装
 
-需要 DSH `^0.3.0-rc.3`。
+需要 DSH `>=0.2.0-rc.1 <0.4.0-0`（0.2.0-rc.1 至 0.3.x，含预发布版本）。
 
 ```bash
 dsh plugin --profile desktop add dsh-workspace-filter
 ```
 
 也可以在 DSH 插件管理页添加 `dsh-workspace-filter`（本地目录则在插件管理页添加本仓库）；安装后刷新页面或重启桌面端。
+
+## 版本兼容
+
+`engines.dsh` 为 `>=0.2.0-rc.1 <0.4.0-0`。DSH 在 npm 上没有发布稳定的 0.2.0 / 0.3.0，实际可用版本就是这些预发布；上界写 `0.4.0-0` 是为了在 DSH 启用 `includePrerelease` 的版本判定下排除 0.4 系列预发布。
+
+- DSH 0.2.2-rc.2 起给侧边栏 header / 列表区域加了 `data-sidebar-workspace-header`、`data-sidebar-list-area`，插件优先使用它们；更早的 0.2.0-rc.1 至 0.2.2-rc.1 只有 `sectionLabel`、`listArea` 等带哈希前缀的类名，插件按类名回退定位。
+- `completionFailed`（未读完成是否失败）是较新版本才有的会话状态字段；旧版没有该字段时不会显示「运行出错」红点，其余筛选、搜索、排序、状态显示和标题同步不受影响。
+
+`npm test` 包含旧版/新版两套 DOM 结构的行为用例；`npm run check:compat` 会拉取 npm 上的 DSH 发布版本，按与 DSH 相同的 `semver.satisfies(..., { includePrerelease: true })` 判定逐个列出是否落在 `engines.dsh` 内（需要网络）。
 
 ## License
 

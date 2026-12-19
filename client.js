@@ -271,6 +271,26 @@ window.__ModuleLoader__.load({
     const EMPTY_ATTR = 'data-dsh-wsf-empty'
     const SLOT_ROOT = '[data-slot="sidebar.workspaces"]'
 
+    /**
+     * 运行版侧边栏工作区 header。DSH 0.2.2-rc.2 起带 data-sidebar-workspace-header；更早的 0.2.x
+     * 没有这个属性，按标题 span 的父元素反查（0.2.0 起 header 都直接包着唯一的 sectionLabel）。
+     */
+    function findWorkspaceHeader() {
+      const marked = document.querySelector('[data-sidebar-workspace-header]')
+      if (marked) return marked
+      const root = document.querySelector(SLOT_ROOT) || document
+      const label = root.querySelector('span[class*="sectionLabel"]')
+      return label ? label.parentElement : null
+    }
+
+    /** 运行版列表区域：新版本带 data-sidebar-list-area，旧版本只有哈希前缀的 listArea 类名。 */
+    function findListArea() {
+      const marked = document.querySelector('[data-sidebar-list-area]')
+      if (marked) return marked
+      const root = document.querySelector(SLOT_ROOT) || document
+      return root.querySelector('[class*="listArea"]')
+    }
+
     function fmt(template, params) {
       return String(template).replace(/\{(\w+)\}/g, (match, key) => (params && key in params ? String(params[key]) : match))
     }
@@ -384,7 +404,7 @@ window.__ModuleLoader__.load({
 
       /** 找到侧边栏标题（宿主 span 的类名以 sectionLabel 结尾，带哈希前缀）。 */
       function findSectionTitle() {
-        const header = document.querySelector('[data-sidebar-workspace-header]')
+        const header = findWorkspaceHeader()
         return header ? header.querySelector('span[class*="sectionLabel"]') : null
       }
 
@@ -435,7 +455,7 @@ window.__ModuleLoader__.load({
       function syncEmptyHint(show) {
         const existing = document.querySelectorAll('[' + EMPTY_ATTR + ']')
         if (!show) { for (const node of existing) node.remove(); return }
-        const area = document.querySelector('[data-sidebar-list-area]')
+        const area = findListArea()
         if (!area) return
         if (existing.length === 1 && existing[0].parentElement === area) return
         for (const node of existing) node.remove()
@@ -876,7 +896,8 @@ window.__ModuleLoader__.load({
 
     /**
      * 把筛选按钮挂到运行版侧边栏 header（视图选项/新建按钮之后）。
-     * DSH 0.3.0-rc.3 的 ui-workspace 没有 header.action 扩展槽，所以直接挂载，DOM 重建后由突变观察自动恢复。
+     * DSH 的 ui-workspace 没有通用的 header.action 扩展槽（0.3.0-rc.3 之前也没有），所以直接挂载，
+     * DOM 重建后由突变观察自动恢复。header 由 findWorkspaceHeader 兼容 0.2.0 起的各版本。
      */
     function createButtonMount(controller, t) {
       let host = null
@@ -889,7 +910,7 @@ window.__ModuleLoader__.load({
         if (host) { host.remove(); host = null }
       }
       function sync() {
-        const header = document.querySelector('[data-sidebar-workspace-header]')
+        const header = findWorkspaceHeader()
         const container = header ? findHeaderActions(header) : null
         if (!container) { unmount(); return }
         if (host && host.parentElement === header && host.previousElementSibling === container) return
@@ -935,7 +956,7 @@ window.__ModuleLoader__.load({
           throw err
         }
       },
-      __testables: { createController, createButtonMount, findHeaderActions, installNewSessionWorkspace, filterWorkspaces },
+      __testables: { createController, createButtonMount, findHeaderActions, findWorkspaceHeader, findListArea, installNewSessionWorkspace, filterWorkspaces },
     }
   },
 })

@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-filter",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Adds a workspace filter button to the DSH sidebar header: multi-select workspaces to filter the single session list, with a drag-to-reorder workspace list synced to the built-in workspace grouping.",
   "private": false,
   "type": "module",
@@ -25,7 +25,8 @@
   ],
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "check:compat": "node scripts/check-compat.mjs"
   },
   "keywords": [
     "dsh-plugin",
@@ -45,7 +46,7 @@
     "url": "https://github.com/3wz/dsh-workspace-filter/issues"
   },
   "engines": {
-    "dsh": "^0.3.0-rc.3"
+    "dsh": ">=0.2.0-rc.1 <0.4.0-0"
   },
   "dsh": {
     "bundle": {
@@ -55,5 +56,8 @@
       "platform": "web",
       "immediately": true
     }
+  },
+  "devDependencies": {
+    "semver": "^7.8.6"
   }
 }

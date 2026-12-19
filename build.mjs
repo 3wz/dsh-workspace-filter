@@ -5,9 +5,10 @@ import { fileURLToPath } from 'node:url'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const logic = readFileSync(join(root, 'src', 'logic.js'), 'utf8')
+  .replace(/\r\n?/g, '\n')
   .replace(/^export\s+/gm, '')
   .trimEnd()
-const template = readFileSync(join(root, 'src', 'client.js'), 'utf8')
+const template = readFileSync(join(root, 'src', 'client.js'), 'utf8').replace(/\r\n?/g, '\n')
 const marker = '    /*__LOGIC__*/'
 if (!template.includes(marker)) throw new Error('src/client.js 缺少 /*__LOGIC__*/ 占位')
 

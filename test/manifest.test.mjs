@@ -13,7 +13,7 @@ test('manifest：包名、入口、client 与引擎范围', () => {
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(pkg.dsh.client.platform, 'web')
   assert.equal(pkg.exports['./client'], './client.js')
-  assert.match(pkg.engines.dsh, /\^0\.3\.0-rc\.3/)
+  assert.equal(pkg.engines.dsh, '>=0.2.0-rc.1 <0.4.0-0')
   for (const file of ['index.js', 'client.js', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'icon.svg']) {
     assert.equal(existsSync(join(root, file)), true, file + ' 应存在')
   }
