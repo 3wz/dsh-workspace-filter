@@ -209,6 +209,7 @@ test('插件导出接口：inject、apply 与可测试入口', () => {
   assert.ok(Array.isArray(h.plugin.inject))
   assert.equal(h.plugin.inject.includes('workspaces'), true)
   assert.equal(h.plugin.inject.includes('locale'), true)
+  assert.equal(h.plugin.inject.includes('uiWorkspace'), true, 'apply 里要读取 uiWorkspace，必须在依赖里等它就绪，否则 ctx.get 为 undefined 时补丁会静默失效')
   assert.equal(typeof h.plugin.apply, 'function')
   assert.equal(typeof h.plugin.__testables.createController, 'function')
   assert.equal(typeof h.plugin.__testables.createButtonMount, 'function')
@@ -426,7 +427,7 @@ test('单选筛选后，无参的新会话请求默认落在所选工作区；�
   assert.deepEqual(h.sessionStarts.at(-1), [undefined, undefined], '还原后不再补全')
 })
 
-test('多选、清空筛选或所选工作区失效时，新会话保持宿主默认目标', () => {
+test('多选多个、清空筛选或所选工作区失效时，新会话保持宿主默认目标', () => {
   const h = createHarness()
   const restore = h.plugin.__testables.installNewSessionWorkspace(h.filter, h.ctx)
   h.filter.toggle('w1')
@@ -444,6 +445,21 @@ test('多选、清空筛选或所选工作区失效时，新会话保持宿主�
   assert.equal(h.filter.getState().selected.length, 0)
   h.uiWorkspace.startSession()
   assert.deepEqual(h.sessionStarts.at(-1), [undefined, undefined])
+  restore()
+})
+
+test('多选模式只勾一个工作区时，新会话也落在这个唯一目标；多选多个时仍交给宿主', () => {
+  const h = createHarness()
+  const restore = h.plugin.__testables.installNewSessionWorkspace(h.filter, h.ctx)
+  h.filter.toggle('w1')
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w1', undefined], '多选筛选只有唯一目标时不需要猜')
+  h.filter.toggle('w3')
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), [undefined, undefined], '多选多个目标时交回宿主决定')
+  h.filter.toggle('w1')
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w3', undefined])
   restore()
 })
 

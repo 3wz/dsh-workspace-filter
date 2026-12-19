@@ -45,6 +45,7 @@ test('client.js 注册模块并返回可用的插件对象', () => {
   const plugin = registration.factory((name) => (name === 'react' ? reactStub : name === 'react-dom' ? { createPortal: (node) => node } : {}))
   assert.ok(plugin.inject.includes('workspaces'))
   assert.ok(plugin.inject.includes('locale'))
+  assert.ok(plugin.inject.includes('uiWorkspace'), 'uiWorkspace 必须声明为依赖，否则 apply 时 ctx.get 可能为 undefined')
   assert.equal(typeof plugin.apply, 'function')
 })
 

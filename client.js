@@ -356,9 +356,9 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** 单选筛选恰好选中一个仍存在的工作区时，新会话应默认落在它里面；否则交给宿主自己决定。 */
+      /** 筛选恰好选中一个仍存在的工作区时（单选，或多选只勾了一个），新会话默认落在它里面；多选多个交给宿主决定。 */
       function newSessionWorkspace() {
-        if (mode !== 'single' || selected.size !== 1) return undefined
+        if (selected.size !== 1) return undefined
         const id = [...selected][0]
         const snapshot = source.getSnapshot()
         const items = Array.isArray(snapshot?.items) ? snapshot.items : []
@@ -925,7 +925,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['workspaces', 'locale'],
+      inject: ['workspaces', 'locale', 'uiWorkspace'],
       apply(ctx) {
         try {
           diag('apply:enter')
