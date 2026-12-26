@@ -157,7 +157,22 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     getItem(k) { return storage.has(k) ? storage.get(k) : null },
     setItem(k, v) { storage.set(k, String(v)) },
   }
-  const window = { localStorage }
+  const windowListeners = new Map()
+  const window = {
+    localStorage,
+    addEventListener(type, fn) {
+      const list = windowListeners.get(type) || []
+      list.push(fn)
+      windowListeners.set(type, list)
+    },
+    removeEventListener(type, fn) {
+      const list = windowListeners.get(type)
+      if (list) windowListeners.set(type, list.filter((entry) => entry !== fn))
+    },
+    dispatchEvent(type) {
+      for (const fn of [...(windowListeners.get(type) || [])]) fn({ type })
+    },
+  }
   const observers = []
   class MutationObserver { constructor(cb) { this.cb = cb; observers.push(this) } observe() {} disconnect() {} }
   const sandbox = {
@@ -190,7 +205,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
   if (attachController) cleanups.push(filter.attach())
   return {
     filter, storage, rows, wsRows, overflowRows, styles, area, hints, titleEl, snapshotListeners, insertCalls, plugin, ctx, cleanups, workspaces, uiWorkspace, sessionStarts,
-    headerEl, actionsEl, optionsButton,
+    headerEl, actionsEl, optionsButton, window,
     sessionStatus, setStatuses(next) { statusSnapshot = next; for (const listener of [...statusListeners]) listener() },
     currentSnapshot: () => snapshot,
     setSnapshot(next) { snapshot = next; for (const fn of snapshotListeners) fn() },
@@ -480,6 +495,91 @@ test('apply() 安装新会话工作区覆盖，卸载时还原宿主 startSessio
   assert.notEqual(h.uiWorkspace.startSession, original)
   for (const dispose of effects.reverse()) assert.doesNotThrow(dispose)
   assert.equal(h.uiWorkspace.startSession, original)
+})
+
+test('后装的 startSession 包装（如 git-graph 自动隔离）无法绕过筛选目标', () => {
+  const h = createHarness({ mode: 'single' })
+  const restore = h.plugin.__testables.installNewSessionWorkspace(h.filter, h.ctx)
+  const inner = h.uiWorkspace.startSession
+  // 模拟另一个插件在本插件之后包装 startSession，并把无参默认解析成当前会话工作区 w2
+  h.uiWorkspace.startSession = function (workspaceId, options) {
+    return inner.call(this, workspaceId ?? 'w2', options)
+  }
+  h.filter.select('w1')
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w1', undefined], '切换筛选后无参新会话仍应先经过本插件的目标解析')
+  h.uiWorkspace.startSession('w2', { prompt: '你好' })
+  assert.deepEqual(h.sessionStarts.at(-1), ['w2', { prompt: '你好' }], '显式传入的目标不被覆盖')
+  restore()
+})
+
+test('后装包装在点击前由捕获事件重新包到外层，并有首轮宏任务兜底', async () => {
+  const h = createHarness()
+  h.filter.toggle('w1')
+  const restore = h.plugin.__testables.installNewSessionWorkspace(h.filter, h.ctx)
+  const inner = h.uiWorkspace.startSession
+  h.uiWorkspace.startSession = function (workspaceId, options) {
+    return inner.call(this, workspaceId ?? 'w2', options)
+  }
+  h.window.dispatchEvent('pointerdown')
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w1', undefined], '点击前的捕获监听先把补丁包回最外层')
+  const again = h.uiWorkspace.startSession
+  h.uiWorkspace.startSession = function (workspaceId, options) {
+    return again.call(this, workspaceId ?? 'w2', options)
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w1', undefined], '安装后的首轮宏任务会再次包到最外层')
+  restore()
+})
+
+test('Cordis traceable 代理下按真实实例判断最外层，经代理写入的后装包装同样被重包', () => {
+  const h = createHarness()
+  h.filter.toggle('w1')
+  const target = h.uiWorkspace
+  const get = h.ctx.get.bind(h.ctx)
+  const proxy = new Proxy(target, {
+    get(t, prop, receiver) {
+      if (prop === Symbol.for('cordis.original')) return t
+      const value = Reflect.get(t, prop, receiver)
+      if (prop === 'startSession' && typeof value === 'function') {
+        return function (...args) { return value.apply(receiver, args) }
+      }
+      return value
+    },
+  })
+  h.ctx.get = (name) => (name === 'uiWorkspace' ? proxy : get(name))
+  const restore = h.plugin.__testables.installNewSessionWorkspace(h.filter, h.ctx)
+  proxy.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w1', undefined], '代理读取返回包装函数时，补丁调用仍应生效')
+  const inner = proxy.startSession
+  proxy.startSession = function (workspaceId, options) {
+    return inner.call(this, workspaceId ?? 'w2', options)
+  }
+  proxy.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w2', undefined], '后装包装抢到外层时确实会先显式解析默认工作区')
+  h.window.dispatchEvent('pointerdown')
+  proxy.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), ['w1', undefined], '重新包外层后恢复到筛选目标')
+  restore()
+})
+
+test('卸载时保留后装包装，已失效的补丁层只透传', () => {
+  const h = createHarness()
+  const restore = h.plugin.__testables.installNewSessionWorkspace(h.filter, h.ctx)
+  const inner = h.uiWorkspace.startSession
+  const foreign = function (workspaceId, options) {
+    return inner.call(this, workspaceId ?? 'w2', options)
+  }
+  h.uiWorkspace.startSession = foreign
+  h.window.dispatchEvent('pointerdown')
+  restore()
+  assert.equal(h.uiWorkspace.startSession, foreign, '后装包装保持最外层')
+  h.uiWorkspace.startSession = inner
+  h.filter.toggle('w1')
+  h.uiWorkspace.startSession()
+  assert.deepEqual(h.sessionStarts.at(-1), [undefined, undefined], '卸载后的旧补丁层不再补全目标')
 })
 
 test('点「全部会话」：清空筛选并自动收起面板（单选/多选一致）；右上角清除筛选不收起', () => {

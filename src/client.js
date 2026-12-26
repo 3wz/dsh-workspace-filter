@@ -208,6 +208,7 @@ window.__ModuleLoader__.load({
       let titleEl = null
       let titleOriginal = null
       let titleApplied = null
+      let filterApplied = null
 
       function publish() {
         state = { open, selected: [...selected], mode, busy, error }
@@ -260,6 +261,7 @@ window.__ModuleLoader__.load({
         }
         syncEmptyHint(filtering && total > 0 && visible === 0)
         syncSectionTitle(items)
+        if (filterApplied) filterApplied()
       }
 
       /** 找到侧边栏标题（宿主 span 的类名以 sectionLabel 结尾，带哈希前缀）。 */
@@ -439,6 +441,11 @@ window.__ModuleLoader__.load({
         togglePanel() { open = !open; publish() },
         reorder,
         applyFilter,
+        /** 每次筛选重算后通知；用于在新会话补丁被其它插件盖住时重新回到最外层。 */
+        setFilterAppliedHook(hook) {
+          filterApplied = typeof hook === 'function' ? hook : null
+          return () => { if (filterApplied === hook) filterApplied = null }
+        },
         attach(ensureMounted) {
           ensure = typeof ensureMounted === 'function' ? ensureMounted : null
           const unsubscribe = source.subscribe(onSnapshot)
@@ -459,26 +466,81 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 让「新会话」在单选筛选下默认落在所选工作区。
+     * 让「新会话」在筛选恰好命中唯一工作区时默认落在该工作区。
      * 宿主 uiWorkspace.startSession() 不传 workspaceId 时会选当前会话或最近会话的工作区；
      * 这里只补全这个缺省目标，显式指定的工作区（工作区行上的「新建会话」）与多选/未筛选状态保持原行为。
+     * 其它插件（如 git-graph 的自动隔离）也会包装同一个 startSession，并会把无参请求先解析成当前会话
+     * 工作区再带着显式 id 调用内层；因此补丁必须始终位于最外层，并在宿主通过 traceable Proxy 暴露服务时
+     * 按真实实例判断当前入口。切换筛选、点击/按键前和安装后的首轮宏任务都会检查并重新包到外层。
      * @returns 卸载时还原宿主原方法的函数
      */
     function installNewSessionWorkspace(controller, ctx) {
       let service
       try { service = ctx.get('uiWorkspace') } catch { return () => {} }
       if (!service || typeof service.startSession !== 'function') return () => {}
-      const own = Object.prototype.hasOwnProperty.call(service, 'startSession')
-      const original = service.startSession
-      const patched = function (workspaceId, options) {
-        const target = workspaceId === undefined ? controller.getNewSessionWorkspace() : undefined
-        return original.call(this, target === undefined ? workspaceId : target, options)
+      // Cordis 4 的 ctx.get 返回 traceable Proxy：读 startSession 会得到新的影子包装，且不等于补丁函数，
+      // 无法用来判断补丁是否仍在外层。优先取底层真实实例；旧版 Cordis 没有该符号时退回服务对象本身。
+      let target = service
+      try {
+        const real = service[Symbol.for('cordis.original')]
+        if (real && typeof real === 'object') target = real
+      } catch { /* 旧版 Cordis 无 traceable 包装，直接使用服务对象 */ }
+      const own = Object.prototype.hasOwnProperty.call(target, 'startSession')
+      const initial = target.startSession
+      const originals = new WeakMap()
+      let latest = null
+      let active = true
+      let timer = null
+
+      function wrap(current) {
+        const layer = function (workspaceId, options) {
+          const wanted = active && workspaceId === undefined ? controller.getNewSessionWorkspace() : undefined
+          return current.call(this, wanted === undefined ? workspaceId : wanted, options)
+        }
+        originals.set(layer, current)
+        return layer
       }
-      try { service.startSession = patched } catch { return () => {} }
+
+      /** 其它插件晚于本插件包装 startSession 时，把本插件的目标解析重新包到它外层，同时保留对方的包装逻辑。 */
+      function ensureOutermost() {
+        if (!active) return
+        let current
+        try { current = target.startSession } catch { return }
+        if (current === latest) return
+        const next = wrap(current)
+        try { target.startSession = next } catch { return }
+        latest = next
+      }
+
+      ensureOutermost()
+      const detachApplied = typeof controller.setFilterAppliedHook === 'function'
+        ? controller.setFilterAppliedHook(ensureOutermost)
+        : null
+      const beforeAction = () => ensureOutermost()
+      const win = typeof window !== 'undefined' ? window : null
+      if (win && typeof win.addEventListener === 'function' && typeof win.removeEventListener === 'function') {
+        win.addEventListener('pointerdown', beforeAction, true)
+        win.addEventListener('keydown', beforeAction, true)
+      }
+      if (typeof setTimeout === 'function') {
+        timer = setTimeout(() => { timer = null; ensureOutermost() }, 0)
+      }
+
       return () => {
-        if (service.startSession !== patched) return
-        if (own) service.startSession = original
-        else delete service.startSession
+        active = false
+        if (timer !== null && typeof clearTimeout === 'function') { clearTimeout(timer); timer = null }
+        if (win && typeof win.removeEventListener === 'function') {
+          win.removeEventListener('pointerdown', beforeAction, true)
+          win.removeEventListener('keydown', beforeAction, true)
+        }
+        if (detachApplied) detachApplied()
+        if (!latest) return
+        try {
+          if (target.startSession !== latest) return
+          const previous = originals.get(latest)
+          if (own || previous !== initial) target.startSession = previous
+          else delete target.startSession
+        } catch { /* 服务不可写时保持现状 */ }
       }
     }
 
