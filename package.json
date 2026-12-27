@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-filter",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Adds a workspace filter button to the DSH sidebar header: multi-select workspaces to filter the single session list, with a drag-to-reorder workspace list synced to the built-in workspace grouping.",
   "private": false,
   "type": "module",
@@ -46,7 +46,7 @@
     "url": "https://github.com/3wz/dsh-workspace-filter/issues"
   },
   "engines": {
-    "dsh": ">=0.2.0-rc.1 <0.4.0-0"
+    "dsh": ">=0.2.0-rc.1 <0.5.0-0"
   },
   "dsh": {
     "bundle": {

@@ -187,8 +187,9 @@ window.__ModuleLoader__.load({
       const workspaces = ctx.get('workspaces')
       const source = workspaces.list
       // 可选依赖：宿主会话状态表（运行中 / 未读完成）；拿不到时不显示状态，不影响筛选等其他功能。
+      // DSH 0.4.0 起 Cordis 关联服务键改用冒号；旧点号键与 uiSession.sessionStatus 属性用于兼容旧版。
       let statusStore = null
-      for (const name of ['uiSession.sessionStatus', 'uiSession']) {
+      for (const name of ['uiSession:sessionStatus', 'uiSession.sessionStatus', 'uiSession']) {
         try {
           const service = ctx.get(name)
           const candidate = name === 'uiSession' ? service && service.sessionStatus : service

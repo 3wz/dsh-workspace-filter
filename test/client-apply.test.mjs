@@ -46,7 +46,7 @@ function sessionRow(id) {
   return el
 }
 
-function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4', 'sX'], insertEach = true, attachController = true, mode = null, legacyDom = false } = {}) {
+function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4', 'sX'], insertEach = true, attachController = true, mode = null, legacyDom = false, statusServiceKeys = ['uiSession:sessionStatus', 'uiSession.sessionStatus'] } = {}) {
   const storage = new Map()
   if (groupBy !== null) storage.set('dsh.workspace.view.v5', JSON.stringify({ groupBy }))
   if (mode !== null) storage.set('dsh-workspace-filter.mode.v1', mode)
@@ -197,7 +197,7 @@ function createHarness({ groupBy = 'flat', sessionIds = ['s1', 's2', 's3', 's4',
     get(name) {
       if (name === 'workspaces') return workspaces
       if (name === 'uiWorkspace') return uiWorkspace
-      if (name === 'uiSession.sessionStatus') return sessionStatus
+      if (statusServiceKeys.includes(name)) return sessionStatus
       return undefined
     },
   }
@@ -632,6 +632,18 @@ test('控制器订阅宿主会话状态表：快照更新会通知订阅者，�
   assert.equal(typeof noop, 'function')
   noop()
   assert.equal(fired, false)
+})
+
+test('DSH 0.4.0 改用新关联服务键 uiSession:sessionStatus 时仍能读取状态', () => {
+  const h = createHarness({ statusServiceKeys: ['uiSession:sessionStatus'] })
+  h.setStatuses(new Map([['s1', { running: true, completionUnread: false, completionFailed: false }]]))
+  assert.equal(h.filter.getStatusesSnapshot().get('s1').running, true)
+})
+
+test('旧版只有 uiSession.sessionStatus 关联服务键时仍能读取状态', () => {
+  const h = createHarness({ statusServiceKeys: ['uiSession.sessionStatus'] })
+  h.setStatuses(new Map([['s1', { running: false, completionUnread: true, completionFailed: false }]]))
+  assert.equal(h.filter.getStatusesSnapshot().get('s1').completionUnread, true)
 })
 
 test('旧版 0.2.x 没有 data-sidebar-* 标记时：按 sectionLabel / listArea 类名定位，可改标题、显示空提示并挂载按钮', () => {
